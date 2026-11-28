@@ -1,4 +1,4 @@
-# Inkbook
+# Inknote
 
 Lightweight handwritten notebooks for Obsidian (Apple pencil compatibility)
 Everything stored locally and/or in cloud
@@ -8,14 +8,14 @@ Everything stored locally and/or in cloud
 1 - Install BRAT in community plugins on Obsidian and enable it
 2 - Copy the repository link into BRAT install
 
-Once Inkbook is accepted into Obsidian's community plugins, it can be installed straight from
+Once Inknote is accepted into Obsidian's community plugins, it can be installed straight from
 Settings → Community plugins → Browse instead.
 
 
 
 ## Features
 
-- **New notebook:** pencil icon in the left ribbon, the command "Inkbook: New notebook", or long-press /
+- **New notebook:** pencil icon in the left ribbon, the command "Inknote: New notebook", or long-press /
   right-click a folder → "New ink notebook". Notebooks are ordinary files, so make a folder per
   subject and as many notebooks as you like.
 - **Pencil draws, fingers navigate.** One finger scrolls a zoomed page, two fingers pinch-zoom.
@@ -57,12 +57,12 @@ Settings → Community plugins → Browse instead.
   are embedded at 200 dpi), or the current page as PNG. The file is saved next to the notebook; on
   iPad the share sheet opens too.
 
-Defaults (page style, stabilisation strength, pressure, finger drawing…) are in Settings → Inkbook.
+Defaults (page style, stabilisation strength, pressure, finger drawing…) are in Settings → Inknote.
 
 ## Testing without Obsidian
 
 `dev/index.html` runs the drawing engine in a normal browser with the Obsidian API stubbed out
-(serve the `inkbook` folder with `python -m http.server`). It is not needed for the plugin.
+(serve the `inknote` folder with `python -m http.server`). It is not needed for the plugin.
 
 ## Releasing a new version
 

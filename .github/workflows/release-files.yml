@@ -31,7 +31,7 @@ jobs:
         run: |
           node --check main.js
           head -c 40 main.js | grep -q "use strict"
-          node -e "const m = require('./manifest.json'); if (m.id !== 'inkbook') throw new Error('bad manifest')"
+          node -e "const m = require('./manifest.json'); if (m.id !== 'inknote') throw new Error('bad manifest')"
 
       - name: Check the tag matches the manifest version
         run: |
