@@ -1,7 +1,7 @@
 # Inknote
 
 Lightweight handwritten notebooks for Obsidian (Apple pencil compatibility)
-Everything stored locally and/or in cloud
+Everything stored locally and/or in cloud.
 
 ## Install
 
@@ -59,17 +59,4 @@ Settings → Community plugins → Browse instead.
 
 Defaults (page style, stabilisation strength, pressure, finger drawing…) are in Settings → Inknote.
 
-## Testing without Obsidian
 
-`dev/index.html` runs the drawing engine in a normal browser with the Obsidian API stubbed out
-(serve the `inknote` folder with `python -m http.server`). It is not needed for the plugin.
-
-## Releasing a new version
-
-1. Raise `version` in `manifest.json` (for example `1.1.1` → `1.1.2`) and add the same version to
-   `versions.json` with the lowest Obsidian version it needs.
-2. Merge into `main`.
-3. On GitHub, create a **new** release whose tag is exactly that version (no "v"). The release
-   Action attaches `main.js`, `manifest.json` and `styles.css` and refuses if the tag and manifest
-   version differ, since Obsidian and BRAT both rely on them matching. Editing an old release
-   does not re-run it.
