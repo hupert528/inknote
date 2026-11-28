@@ -1,8 +1,8 @@
 {
   "id": "inknote",
   "name": "Inknote",
-  "version": "v1.1.0",
-  "minAppVersion": "v1.1.0",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
   "description": "Handwritten notes",
   "author": "hupert528",
   "authorUrl": "https://github.com/hupert528",
