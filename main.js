@@ -1,5 +1,5 @@
 'use strict';
-/* Inkbook — handwritten notebooks for Obsidian. Plain JS, no dependencies, no build step. */
+/* Inknote — handwritten notebooks for Obsidian. Plain JS, no dependencies, no build step. */
 const obsidian = require('obsidian');
 
 /* ------------------------------------------------------------------ */
@@ -157,10 +157,10 @@ function serializeNotebook(nb) {
 function parseNotebook(text, prefs) {
   if (!text || !text.trim()) return newNotebook(prefs);
   const d = JSON.parse(text);
-  if (!d || typeof d !== 'object') throw new Error('Not an Inkbook notebook');
-  if (d.version > 3) throw new Error('it was made by a newer version of Inkbook — update the plugin on this device');
+  if (!d || typeof d !== 'object') throw new Error('Not an Inknote notebook');
+  if (d.version > 3) throw new Error('it was made by a newer version of Inknote — update the plugin on this device');
   const v2 = Array.isArray(d.pg);
-  if (!v2 && !Array.isArray(d.pages)) throw new Error('Not an Inkbook notebook');
+  if (!v2 && !Array.isArray(d.pages)) throw new Error('Not an Inknote notebook');
   const nb = {
     version: 2, w: +d.w || A4[0], h: +d.h || A4[1],
     spacing: +d.spacing || 5 * MM, paper: PAPERS[d.paper] ? d.paper : 'white', pages: [],
@@ -821,28 +821,28 @@ class Editor {
     this.imgRedraw = () => this.renderMain();
     this.liveRedraw = () => this.queueLive();
 
-    this.root = el('div', 'inkbook-root', parent);
+    this.root = el('div', 'inknote-root', parent);
     this.root.tabIndex = -1;
-    this.toolbar = el('div', 'inkbook-toolbar', this.root);
-    this.stage = el('div', 'inkbook-stage', this.root);
+    this.toolbar = el('div', 'inknote-toolbar', this.root);
+    this.stage = el('div', 'inknote-stage', this.root);
     // viewEl carries page-turn slides; pageEl is the paper itself (shadow, colour, true position);
     // the canvases cover the visible area and are drawn at the screen's real pixel density.
-    this.viewEl = el('div', 'inkbook-view', this.stage);
-    this.pageEl = el('div', 'inkbook-page', this.viewEl);
+    this.viewEl = el('div', 'inknote-view', this.stage);
+    this.pageEl = el('div', 'inknote-page', this.viewEl);
     // The pages either side, shown only while turning, so the next page slides in beside this one.
-    this.sides = [el('div', 'inkbook-page inkbook-side', this.viewEl), el('div', 'inkbook-page inkbook-side', this.viewEl)];
+    this.sides = [el('div', 'inknote-page inknote-side', this.viewEl), el('div', 'inknote-page inknote-side', this.viewEl)];
     this.bases = new Map();           // page -> whole-page snapshot { c, k, dirty, bg }
     this.turnState = null;            // page turn being animated
-    this.main = el('canvas', 'inkbook-layer', this.viewEl);
-    this.live = el('canvas', 'inkbook-layer', this.viewEl);
+    this.main = el('canvas', 'inknote-layer', this.viewEl);
+    this.live = el('canvas', 'inknote-layer', this.viewEl);
     this.rv = null;                   // the view the canvases were last drawn for
-    this.hint = el('div', 'inkbook-hint', this.stage);
-    this.selBar = el('div', 'inkbook-selbar', this.stage);
+    this.hint = el('div', 'inknote-hint', this.stage);
+    this.selBar = el('div', 'inknote-selbar', this.stage);
     // Full-screen writing: the whole UI folds into this one button in the corner.
     this.home = parent;               // where the editor lives when not full screen
     this.focusMode = false;           // full-screen writing on
     this.focusOpen = false;           // ...with the toolbar unfolded
-    this.fab = el('button', 'inkbook-fab', this.root);
+    this.fab = el('button', 'inknote-fab', this.root);
     this.fab.addEventListener('click', (e) => { e.preventDefault(); this.setFocusOpen(!this.focusOpen); });
     this.buildToolbar();
     this.buildSelBar();
@@ -921,7 +921,7 @@ class Editor {
   /* ---------------- toolbar ---------------- */
 
   btn(parent, icon, label, fn) {
-    const b = el('button', 'inkbook-btn', parent);
+    const b = el('button', 'inknote-btn', parent);
     b.setAttribute('aria-label', label);
     b.title = label;
     this.host.setIcon(b, icon);
@@ -934,17 +934,17 @@ class Editor {
   buildToolbar() {
     const t = this.toolbar;
     this.toolBtns = {};
-    const left = el('div', 'inkbook-zone inkbook-zone-left', t);
-    const mid = el('div', 'inkbook-zone inkbook-zone-mid', t);
-    const right = el('div', 'inkbook-zone inkbook-zone-right', t);
+    const left = el('div', 'inknote-zone inknote-zone-left', t);
+    const mid = el('div', 'inknote-zone inknote-zone-mid', t);
+    const right = el('div', 'inknote-zone inknote-zone-right', t);
 
-    const g1 = el('div', 'inkbook-group inkbook-tools', mid);
+    const g1 = el('div', 'inknote-group inknote-tools', mid);
     g1.setAttribute('role', 'toolbar'); g1.setAttribute('aria-label', 'Drawing tools');
     for (const [tool, icon, label] of TOOLS) this.toolBtns[tool] = this.btn(g1, icon, label, () => this.setTool(tool));
-    this.palette = el('div', 'inkbook-group', mid);
-    this.sizes = el('div', 'inkbook-group', mid);
+    this.palette = el('div', 'inknote-group', mid);
+    this.sizes = el('div', 'inknote-group', mid);
 
-    const g2 = el('div', 'inkbook-group', left);
+    const g2 = el('div', 'inknote-group', left);
     this.undoBtn = this.btn(g2, 'undo-2|undo', 'Undo', () => this.undo());
     this.redoBtn = this.btn(g2, 'redo-2|redo', 'Redo', () => this.redo());
     this.pasteBtn = this.btn(g2, 'clipboard-paste|clipboard', 'Paste', () => this.paste());
@@ -953,16 +953,16 @@ class Editor {
       { title: 'Picture from the vault…', icon: 'image', click: () => this.pickVaultImage() },
     ], e));
 
-    const g3 = el('div', 'inkbook-group', right);
+    const g3 = el('div', 'inknote-group', right);
     this.prevBtn = this.btn(g3, 'chevron-left', 'Previous page', () => this.goTo(this.pageIndex - 1, -1));
-    this.pageLabel = el('button', 'inkbook-pagelabel', g3);
+    this.pageLabel = el('button', 'inknote-pagelabel', g3);
     this.pageLabel.title = 'All pages';
     this.pageLabel.addEventListener('click', () => this.openOverview());
     this.nextBtn = this.btn(g3, 'chevron-right', 'Next page', () => this.goTo(this.pageIndex + 1, 1));
     this.markBtn = this.btn(g3, 'bookmark', 'Bookmark this page', () => this.toggleMark(this.page));
     this.btn(g3, 'plus', 'Add page', () => this.addPage());
     this.btn(g3, 'layout-dashboard|layout-grid', 'All pages', () => this.openOverview());
-    const g4 = el('div', 'inkbook-group', right);
+    const g4 = el('div', 'inknote-group', right);
     this.focusBtn = this.btn(g4, 'maximize-2|maximize|expand', 'Full screen writing', () => this.setFocus(!this.focusMode));
     this.btn(g4, 'settings|settings-2', 'Settings: page style and pencil options', (e) => this.settingsMenu(e));
     this.btn(g4, 'more-horizontal|more-vertical', 'More', (e) => this.moreMenu(e));
@@ -982,7 +982,7 @@ class Editor {
     if (tool === 'eraser') {
       // Precise rubs out only the ink under the circle; Stroke removes every stroke it touches.
       for (const [mode, label] of [['precise', 'Precise'], ['stroke', 'Stroke']]) {
-        const b = el('button', 'inkbook-seg' + (p.eraserMode === mode ? ' is-active' : ''), this.palette);
+        const b = el('button', 'inknote-seg' + (p.eraserMode === mode ? ' is-active' : ''), this.palette);
         b.setAttribute('aria-pressed', String(p.eraserMode === mode));
         b.textContent = label;
         b.setAttribute('aria-label', mode === 'precise' ? 'Erase only what is under the circle' : 'Erase whole strokes');
@@ -1000,15 +1000,15 @@ class Editor {
       const k = key || 'penSize';
       const list = { hlSize: HL_SIZES, eraserSize: ERASER_SIZES, textSize: TEXT_SIZES, penSize: PEN_SIZES }[k];
       list.forEach((v, i) => {
-        const b = el('button', 'inkbook-btn inkbook-size' + (p[k] === v ? ' is-active' : ''), this.sizes);
+        const b = el('button', 'inknote-btn inknote-size' + (p[k] === v ? ' is-active' : ''), this.sizes);
         b.setAttribute('aria-pressed', String(p[k] === v));
         if (k === 'textSize') {
           b.setAttribute('aria-label', ['Small text', 'Medium text', 'Large text'][i]);
-          const d = el('div', 'inkbook-aa', b);
+          const d = el('div', 'inknote-aa', b);
           d.textContent = 'A'; d.style.fontSize = 11 + i * 4 + 'px';
         } else {
           b.setAttribute('aria-label', ['Thin', 'Medium', 'Thick'][i]);
-          const d = el('div', 'inkbook-dot', b);
+          const d = el('div', 'inknote-dot', b);
           d.style.width = d.style.height = 5 + i * 5 + 'px';
         }
         b.addEventListener('click', () => {
@@ -1070,7 +1070,7 @@ class Editor {
   /* Swatches are plain <div>s: themes restyle <button>s (padding, minimum sizes), which squashed
      them into ovals. */
   swatch(parent, color, label, fn) {
-    const b = el('div', 'inkbook-swatch', parent);
+    const b = el('div', 'inknote-swatch', parent);
     b.style.backgroundColor = color;
     b.setAttribute('role', 'button');
     b.setAttribute('aria-label', label);
@@ -1081,13 +1081,13 @@ class Editor {
   openColors(anchor) {
     const p = this.prefs, hl = p.tool === 'highlighter', cur = hl ? p.hlColor : p.penColor;
     const colors = hl ? HL_COLORS : PEN_COLORS;
-    const pop = this.colorPop = el('div', 'inkbook-colorpop', this.root);
+    const pop = this.colorPop = el('div', 'inknote-colorpop', this.root);
     for (const c of colors) {
       const b = this.swatch(pop, c, 'Colour', () => this.setColor(c));
       if (c === cur) b.classList.add('is-active');
     }
     // Custom colour: a round rainbow swatch with the (invisible) system colour picker on top of it.
-    const wrap = el('div', 'inkbook-swatch inkbook-custom', pop);
+    const wrap = el('div', 'inknote-swatch inknote-custom', pop);
     if (!colors.includes(cur)) { wrap.classList.add('is-active'); wrap.style.background = cur; }
     const custom = el('input', '', wrap);
     custom.type = 'color'; custom.value = cur;
@@ -1229,7 +1229,7 @@ class Editor {
   /* Full-screen toolbar: one column of buttons down the right edge, under the corner button. If the
      screen is too short for them all, the rest continue in a second column beside it. */
   fitStrip() {
-    const t = this.toolbar, items = t.querySelectorAll('.inkbook-group > *');
+    const t = this.toolbar, items = t.querySelectorAll('.inknote-group > *');
     let n = 0;
     for (const b of items) if (b.style.display !== 'none') n++;
     const room = this.root.clientHeight - (t.offsetTop || 60) - 16;
@@ -1350,7 +1350,7 @@ class Editor {
     let b = this.bases.get(page);
     if (!b || b.k !== k) {
       if (b) this.freeBase(b);
-      b = { c: el('canvas', 'inkbook-base'), k, dirty: true, bg: null, bgLoading: false };
+      b = { c: el('canvas', 'inknote-base'), k, dirty: true, bg: null, bgLoading: false };
       this.bases.set(page, b);
     }
     if (b.dirty) this.drawBase(page, b);
@@ -2450,14 +2450,14 @@ class Editor {
     this.closeOverview();
     this.closeText();
     this.clearSelection();
-    const root = el('div', 'inkbook-overview', this.root);
-    const head = el('div', 'inkbook-ovhead', root);
+    const root = el('div', 'inknote-overview', this.root);
+    const head = el('div', 'inknote-ovhead', root);
     this.ov = {
       el: root, selecting: !!selecting,
       picked: new Set(selecting ? this.nb.pages.map((_, i) => i) : []),
-      title: el('div', 'inkbook-ovtitle', head),
-      actions: el('div', 'inkbook-ovactions', head),
-      grid: el('div', 'inkbook-ovgrid', root),
+      title: el('div', 'inknote-ovtitle', head),
+      actions: el('div', 'inknote-ovactions', head),
+      grid: el('div', 'inknote-ovgrid', root),
       io: null,
     };
     // While a page is being dragged the grid must not scroll under the finger.
@@ -2474,7 +2474,7 @@ class Editor {
   }
 
   ovButton(text, fn, cls) {
-    const b = el('button', 'inkbook-textbtn' + (cls ? ' ' + cls : ''), this.ov.actions);
+    const b = el('button', 'inknote-textbtn' + (cls ? ' ' + cls : ''), this.ov.actions);
     b.textContent = text;
     b.addEventListener('click', (e) => { e.preventDefault(); fn(); });
     return b;
@@ -2497,7 +2497,7 @@ class Editor {
       const marks = this.nb.pages.filter((p) => p.mark).length;
       if (ov.marked && !marks) ov.marked = false;
       ov.title.textContent = ov.marked ? `${marks} bookmarked page${marks === 1 ? '' : 's'}` : `${n} page${n === 1 ? '' : 's'}`;
-      el('span', 'inkbook-ovhint', ov.title).textContent = ov.marked ? '' : n > 1 ? ' · drag the ⠿ handle to move a page' : '';
+      el('span', 'inknote-ovhint', ov.title).textContent = ov.marked ? '' : n > 1 ? ' · drag the ⠿ handle to move a page' : '';
       const bm = this.ovButton(ov.marked ? 'Show all pages' : `Bookmarks (${marks})`, () => { ov.marked = !ov.marked; this.buildOverview(); }, ov.marked ? 'is-on' : '');
       bm.disabled = !marks && !ov.marked;
       const u = this.ovButton('Undo', () => this.undo());
@@ -2521,14 +2521,14 @@ class Editor {
     const filtered = !!ov.marked && !ov.selecting;
     nb.pages.forEach((page, i) => {
       if (filtered && !page.mark) return;
-      const tile = el('div', 'inkbook-tile' + (i === this.pageIndex ? ' is-current' : '') + (ov.picked.has(i) ? ' is-picked' : '') + (page.mark ? ' is-marked' : ''), ov.grid);
-      const c = el('canvas', 'inkbook-thumb', tile);
+      const tile = el('div', 'inknote-tile' + (i === this.pageIndex ? ' is-current' : '') + (ov.picked.has(i) ? ' is-picked' : '') + (page.mark ? ' is-marked' : ''), ov.grid);
+      const c = el('canvas', 'inknote-thumb', tile);
       c.style.aspectRatio = `${nb.w} / ${nb.h}`;
-      el('div', 'inkbook-tilenum', tile).textContent = String(i + 1);
-      if (ov.selecting) el('div', 'inkbook-check', tile);
+      el('div', 'inknote-tilenum', tile).textContent = String(i + 1);
+      if (ov.selecting) el('div', 'inknote-check', tile);
       else {
         // Bookmark ribbon: red when the page is bookmarked; tap it to add or remove the bookmark.
-        const rib = el('div', 'inkbook-ribbon', tile);
+        const rib = el('div', 'inknote-ribbon', tile);
         rib.setAttribute('role', 'button');
         rib.setAttribute('aria-label', page.mark ? 'Remove bookmark' : 'Bookmark this page');
         rib.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2540,7 +2540,7 @@ class Editor {
         });
         if (!filtered && nb.pages.length > 1) {
           // Drag handle: pressing it picks the page up at once (no hold needed) and never scrolls.
-          const grip = el('div', 'inkbook-grip', tile);
+          const grip = el('div', 'inknote-grip', tile);
           grip.setAttribute('aria-label', 'Drag to move this page');
           this.host.setIcon(grip, 'grip-vertical|grip|move');
           grip.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2564,7 +2564,7 @@ class Editor {
       });
     });
     if (!ov.selecting && !filtered) {
-      const add = el('div', 'inkbook-tile inkbook-addtile', ov.grid);
+      const add = el('div', 'inknote-tile inknote-addtile', ov.grid);
       add.textContent = '+';
       add.style.aspectRatio = `${nb.w} / ${nb.h}`;
       add.setAttribute('aria-label', 'Add page at the end');
@@ -2615,9 +2615,9 @@ class Editor {
     st.on = true; ov.drag = st;
     const r = st.tile.getBoundingClientRect();
     st.dx = st.lx - r.left; st.dy = st.ly - r.top;
-    st.ghost = el('div', 'inkbook-dragghost', ov.el);
+    st.ghost = el('div', 'inknote-dragghost', ov.el);
     st.ghost.style.width = r.width + 'px';
-    const src = st.tile.querySelector('canvas'), c = el('canvas', 'inkbook-thumb', st.ghost);
+    const src = st.tile.querySelector('canvas'), c = el('canvas', 'inknote-thumb', st.ghost);
     c.width = src.width; c.height = src.height; c.style.aspectRatio = src.style.aspectRatio;
     if (src.width) c.getContext('2d').drawImage(src, 0, 0);
     st.tile.classList.add('is-dragging');
@@ -2706,7 +2706,7 @@ class Editor {
   openText(orig) {
     this.closeText();
     this.clearSelection();
-    const ta = el('textarea', 'inkbook-textedit', this.stage);
+    const ta = el('textarea', 'inknote-textedit', this.stage);
     ta.value = orig.text;
     ta.setAttribute('aria-label', 'Text box');
     this.textEd = { ta, orig, item: orig, page: this.page };
@@ -2964,7 +2964,7 @@ function pageRanges(list) {
 /* Obsidian plugin shell                                               */
 /* ------------------------------------------------------------------ */
 
-const VIEW_TYPE = 'inkbook-view';
+const VIEW_TYPE = 'inknote-view';
 const EXT = 'inknote';
 
 class ConfirmModal extends obsidian.Modal {
@@ -3009,7 +3009,7 @@ class FilePickModal extends obsidian.FuzzySuggestModal {
   onClose() { setTimeout(() => this.done(null), 0); }
 }
 
-class InkbookView extends obsidian.TextFileView {
+class InknoteView extends obsidian.TextFileView {
   constructor(leaf, plugin) {
     super(leaf); this.plugin = plugin; this.broken = null; this.editor = null;
     this.shown = null;   // the file whose notebook is on screen; null while one is still loading
@@ -3020,8 +3020,8 @@ class InkbookView extends obsidian.TextFileView {
 
   async onOpen() {
     this.contentEl.empty();
-    this.contentEl.addClass('inkbook-content');
-    this.errorEl = this.contentEl.createDiv({ cls: 'inkbook-error' });
+    this.contentEl.addClass('inknote-content');
+    this.errorEl = this.contentEl.createDiv({ cls: 'inknote-error' });
     this.errorEl.hide();
     this.editor = new Editor(this.contentEl, this.makeHost());
   }
@@ -3142,7 +3142,7 @@ class InkbookView extends obsidian.TextFileView {
   }
 }
 
-class InkbookSettingTab extends obsidian.PluginSettingTab {
+class InknoteSettingTab extends obsidian.PluginSettingTab {
   constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
   display() {
     const c = this.containerEl, s = this.plugin.settings, save = () => this.plugin.saveSettingsSoon();
@@ -3172,14 +3172,19 @@ class InkbookSettingTab extends obsidian.PluginSettingTab {
   }
 }
 
-class InkbookPlugin extends obsidian.Plugin {
+class InknotePlugin extends obsidian.Plugin {
   async onload() {
-    this.settings = Object.assign({}, DEFAULT_PREFS, await this.loadData());
+    this.settings = Object.assign({}, DEFAULT_PREFS, (await this.loadData()) || (await this.legacySettings()));
     this.clipboard = null;
     this.saveSettingsSoon = obsidian.debounce(() => this.saveData(this.settings), 500, true);
 
-    this.registerView(VIEW_TYPE, (leaf) => new InkbookView(leaf, this));
-    this.registerExtensions([EXT], VIEW_TYPE);
+    this.registerView(VIEW_TYPE, (leaf) => new InknoteView(leaf, this));
+    try {
+      this.registerExtensions([EXT], VIEW_TYPE);
+    } catch (e) {
+      // The plugin's old name ("Inkbook") opens the same files; only one of them can.
+      new obsidian.Notice('Inknote: turn off the old Inkbook plugin (Settings → Community plugins), then reload Obsidian.', 0);
+    }
     this.addRibbonIcon('pencil', 'New ink notebook', () => this.promptNew());
     this.addCommand({ id: 'new-notebook', name: 'New notebook', callback: () => this.promptNew() });
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
@@ -3187,7 +3192,7 @@ class InkbookPlugin extends obsidian.Plugin {
         menu.addItem((i) => i.setTitle('New ink notebook').setIcon('pencil').onClick(() => this.promptNew(file)));
       }
     }));
-    this.addSettingTab(new InkbookSettingTab(this.app, this));
+    this.addSettingTab(new InknoteSettingTab(this.app, this));
     // A notebook in full-screen writing covers everything; leave it when another tab takes over.
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
       for (const l of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
@@ -3199,6 +3204,18 @@ class InkbookPlugin extends obsidian.Plugin {
       const all = this.settings.positions;
       if (all && all[oldPath]) { all[file.path] = all[oldPath]; delete all[oldPath]; this.saveSettingsSoon(); }
     }));
+  }
+
+  /* First run after the rename from Inkbook: start from the old plugin's settings and saved
+     positions, if it left any. Read only; the old folder is not changed. */
+  async legacySettings() {
+    try {
+      const path = obsidian.normalizePath(this.app.vault.configDir + '/plugins/inkbook/data.json');
+      if (!(await this.app.vault.adapter.exists(path))) return null;
+      const data = JSON.parse(await this.app.vault.adapter.read(path));
+      if (data && typeof data === 'object') { setTimeout(() => this.saveData(this.settings), 0); return data; }
+    } catch (e) { /* no usable old settings */ }
+    return null;
   }
 
   /* Where each notebook was left (page, zoom, scroll), kept in the plugin's data, newest last. */
@@ -3232,7 +3249,7 @@ class InkbookPlugin extends obsidian.Plugin {
   }
 }
 
-module.exports = InkbookPlugin;
+module.exports = InknotePlugin;
 // Exposed for the browser test harness (dev/index.html).
-InkbookPlugin.Editor = Editor;
-InkbookPlugin.internals = { DEFAULT_PREFS, parseNotebook, serializeNotebook, newNotebook, buildPdf, isScribble, recognize, recognizeShape, simplify, cutStroke, piece };
+InknotePlugin.Editor = Editor;
+InknotePlugin.internals = { DEFAULT_PREFS, parseNotebook, serializeNotebook, newNotebook, buildPdf, isScribble, recognize, recognizeShape, simplify, cutStroke, piece };

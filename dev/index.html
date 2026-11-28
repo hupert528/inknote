@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Inkbook test harness</title>
+<title>Inknote test harness</title>
 <link rel="stylesheet" href="../styles.css">
 <style>
   html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
@@ -12,7 +12,7 @@
   .menu div { padding: 6px 14px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
   .menu div:hover { background: #eee; }
   .menu hr { border: none; border-top: 1px solid #ddd; margin: 4px 0; }
-  .inkbook-btn { font-size: 10px; }
+  .inknote-btn { font-size: 10px; }
 </style>
 </head>
 <body>
@@ -28,7 +28,7 @@
 <script src="../main.js"></script>
 <script>
   const Plugin = module.exports, T = Plugin.internals;
-  const KEY = 'inkbook-dev';
+  const KEY = 'inknote-dev';
   const prefs = Object.assign({}, T.DEFAULT_PREFS);
   let clip = null;
   const files = window.files = new Map();

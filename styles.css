@@ -1,14 +1,14 @@
-.inkbook-content {
+.inknote-content {
   padding: 0 !important;
   overflow: hidden !important;
 }
 
-.inkbook-error {
+.inknote-error {
   padding: 24px;
   color: var(--text-error, #c00);
 }
 
-.inkbook-root {
+.inknote-root {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
   user-select: none;
 }
 
-.inkbook-toolbar {
+.inknote-toolbar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   grid-template-areas: "left mid right";
@@ -29,17 +29,17 @@
   background: var(--background-primary, #fff);
 }
 
-.inkbook-group {
+.inknote-group {
   display: flex;
   align-items: center;
   gap: 2px;
 }
 
-.inkbook-group:empty {
+.inknote-group:empty {
   display: none;
 }
 
-.inkbook-zone {
+.inknote-zone {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -47,13 +47,13 @@
   min-width: 0;
 }
 
-.inkbook-zone-left {
+.inknote-zone-left {
   grid-area: left;
   justify-self: start;
 }
 
 /* The drawing tools sit in a centred pill. */
-.inkbook-zone-mid {
+.inknote-zone-mid {
   grid-area: mid;
   justify-self: center;
   padding: 3px 8px;
@@ -61,23 +61,23 @@
   background: var(--background-secondary, #f0f0f3);
 }
 
-.inkbook-zone-right {
+.inknote-zone-right {
   grid-area: right;
   justify-self: end;
 }
 
 /* Not quite room to centre the tools exactly: centre them between the side zones instead. */
-.inkbook-root.is-squeezed .inkbook-toolbar {
+.inknote-root.is-squeezed .inknote-toolbar {
   grid-template-columns: auto 1fr auto;
 }
 
 /* Narrow pane (iPad portrait, split view): tools on their own centred row on top. */
-.inkbook-root.is-narrow .inkbook-toolbar {
+.inknote-root.is-narrow .inknote-toolbar {
   grid-template-columns: auto 1fr;
   grid-template-areas: "mid mid" "left right";
 }
 
-.inkbook-root button.inkbook-btn {
+.inknote-root button.inknote-btn {
   width: 40px;
   height: 40px;
   padding: 0;
@@ -92,37 +92,37 @@
   cursor: pointer;
 }
 
-.inkbook-root button.inkbook-btn:hover {
+.inknote-root button.inknote-btn:hover {
   background: var(--background-modifier-hover, rgba(0, 0, 0, 0.07));
 }
 
-.inkbook-root button.inkbook-btn svg {
+.inknote-root button.inknote-btn svg {
   width: 20px;
   height: 20px;
 }
 
-.inkbook-root button:focus-visible,
-.inkbook-root .inkbook-swatch:focus-visible {
+.inknote-root button:focus-visible,
+.inknote-root .inknote-swatch:focus-visible {
   outline: 2px solid var(--interactive-accent, #6d5ae6);
   outline-offset: 2px;
 }
 
-.inkbook-root button.inkbook-btn.is-active {
+.inknote-root button.inknote-btn.is-active {
   background: var(--interactive-accent, #6d5ae6);
   color: var(--text-on-accent, #fff);
 }
 
-.inkbook-root button.inkbook-btn:disabled {
+.inknote-root button.inknote-btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
 
-.inkbook-dot {
+.inknote-dot {
   border-radius: 50%;
   background: currentColor;
 }
 
-.inkbook-root .inkbook-swatch {
+.inknote-root .inknote-swatch {
   box-sizing: border-box;
   flex: none;
   width: 24px;
@@ -136,17 +136,17 @@
   cursor: pointer;
 }
 
-.inkbook-root .inkbook-swatch.is-active {
+.inknote-root .inknote-swatch.is-active {
   box-shadow: 0 0 0 2px var(--interactive-accent, #6d5ae6);
 }
 
-.inkbook-root .inkbook-custom {
+.inknote-root .inknote-custom {
   position: relative;
   overflow: hidden;
   background: conic-gradient(#f43f5e, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #f43f5e);
 }
 
-.inkbook-root .inkbook-custom input {
+.inknote-root .inknote-custom input {
   position: absolute;
   left: -50%;
   top: -50%;
@@ -160,7 +160,7 @@
   cursor: pointer;
 }
 
-.inkbook-root button.inkbook-seg {
+.inknote-root button.inknote-seg {
   height: 28px;
   padding: 0 10px;
   border: none;
@@ -172,12 +172,12 @@
   cursor: pointer;
 }
 
-.inkbook-root button.inkbook-seg.is-active {
+.inknote-root button.inknote-seg.is-active {
   background: var(--interactive-accent, #6d5ae6);
   color: var(--text-on-accent, #fff);
 }
 
-.inkbook-root button.inkbook-pagelabel {
+.inknote-root button.inknote-pagelabel {
   min-width: 64px;
   height: 40px;
   padding: 0 8px;
@@ -193,11 +193,11 @@
   cursor: pointer;
 }
 
-.inkbook-root button.inkbook-pagelabel:hover {
+.inknote-root button.inknote-pagelabel:hover {
   background: var(--background-modifier-hover, rgba(0, 0, 0, 0.07));
 }
 
-.inkbook-stage {
+.inknote-stage {
   position: relative;
   flex: 1;
   min-height: 0;
@@ -211,13 +211,13 @@
   cursor: crosshair;
 }
 
-.inkbook-view {
+.inknote-view {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.inkbook-page {
+.inknote-page {
   position: absolute;
   left: 0;
   top: 0;
@@ -226,18 +226,18 @@
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.2);
 }
 
-.inkbook-layer {
+.inknote-layer {
   position: absolute;
   display: block;
   pointer-events: none;
 }
 
-.inkbook-root .inkbook-swatch.is-current {
+.inknote-root .inknote-swatch.is-current {
   width: 28px;
   height: 28px;
 }
 
-.inkbook-colorpop {
+.inknote-colorpop {
   position: absolute;
   z-index: 20;
   display: grid;
@@ -249,13 +249,13 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
 }
 
-.inkbook-root .inkbook-colorpop .inkbook-swatch {
+.inknote-root .inknote-colorpop .inknote-swatch {
   width: 28px;
   height: 28px;
   margin: 0;
 }
 
-.inkbook-selbar {
+.inknote-selbar {
   position: absolute;
   display: none;
   gap: 2px;
@@ -267,7 +267,7 @@
   cursor: default;
 }
 
-.inkbook-hint {
+.inknote-hint {
   position: absolute;
   right: 14px;
   top: 50%;
@@ -284,7 +284,7 @@
 
 /* ---------- page overview ---------- */
 
-.inkbook-overview {
+.inknote-overview {
   position: absolute;
   inset: 0;
   z-index: 30;
@@ -293,7 +293,7 @@
   background: var(--background-secondary, #e8e8ec);
 }
 
-.inkbook-ovhead {
+.inknote-ovhead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -303,19 +303,19 @@
   background: var(--background-primary, #fff);
 }
 
-.inkbook-ovtitle {
+.inknote-ovtitle {
   flex: 1;
   font-weight: 600;
   font-size: 15px;
 }
 
-.inkbook-ovactions {
+.inknote-ovactions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.inkbook-root button.inkbook-textbtn {
+.inknote-root button.inknote-textbtn {
   height: 32px;
   padding: 0 12px;
   border-radius: 8px;
@@ -323,12 +323,12 @@
   cursor: pointer;
 }
 
-.inkbook-root button.inkbook-textbtn:disabled {
+.inknote-root button.inknote-textbtn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.inkbook-ovgrid {
+.inknote-ovgrid {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -340,13 +340,13 @@
   align-content: start;
 }
 
-.inkbook-tile {
+.inknote-tile {
   position: relative;
   cursor: pointer;
   border-radius: 4px;
 }
 
-.inkbook-thumb {
+.inknote-thumb {
   display: block;
   width: 100%;
   height: auto;
@@ -355,23 +355,23 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
-.inkbook-tile.is-current .inkbook-thumb {
+.inknote-tile.is-current .inknote-thumb {
   box-shadow: 0 0 0 3px var(--interactive-accent, #6d5ae6);
 }
 
-.inkbook-tile.is-picked .inkbook-thumb {
+.inknote-tile.is-picked .inknote-thumb {
   box-shadow: 0 0 0 3px var(--interactive-accent, #6d5ae6);
   opacity: 0.85;
 }
 
-.inkbook-tilenum {
+.inknote-tilenum {
   margin-top: 6px;
   text-align: center;
   font-size: 12px;
   color: var(--text-muted, #555);
 }
 
-.inkbook-check {
+.inknote-check {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -383,11 +383,11 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
-.inkbook-tile.is-picked .inkbook-check {
+.inknote-tile.is-picked .inknote-check {
   background: var(--interactive-accent, #6d5ae6);
 }
 
-.inkbook-tile.is-picked .inkbook-check::after {
+.inknote-tile.is-picked .inknote-check::after {
   content: '';
   position: absolute;
   left: 6px;
@@ -399,7 +399,7 @@
   transform: rotate(45deg);
 }
 
-.inkbook-addtile {
+.inknote-addtile {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -409,13 +409,13 @@
   border-radius: 4px;
 }
 
-.inkbook-pagelabel {
+.inknote-pagelabel {
   cursor: pointer;
 }
 
 /* ---------- text boxes ---------- */
 
-.inkbook-root textarea.inkbook-textedit {
+.inknote-root textarea.inknote-textedit {
   position: absolute;
   z-index: 6;
   box-sizing: border-box;
@@ -441,7 +441,7 @@
   cursor: text;
 }
 
-.inkbook-aa {
+.inknote-aa {
   font-family: Helvetica, Arial, sans-serif;
   font-weight: 600;
   line-height: 1;
@@ -449,21 +449,21 @@
 
 /* ---------- page overview: drag to reorder ---------- */
 
-.inkbook-overview {
+.inknote-overview {
   -webkit-touch-callout: none;
 }
 
-.inkbook-ovhint {
+.inknote-ovhint {
   font-weight: normal;
   font-size: 13px;
   color: var(--text-muted, #777);
 }
 
-.inkbook-tile.is-dragging {
+.inknote-tile.is-dragging {
   opacity: 0.25;
 }
 
-.inkbook-dragghost {
+.inknote-dragghost {
   position: absolute;
   left: 0;
   top: 0;
@@ -472,21 +472,21 @@
   filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.3));
 }
 
-.inkbook-dragghost .inkbook-thumb {
+.inknote-dragghost .inknote-thumb {
   transform: scale(1.06) rotate(-2deg);
 }
 
 /* ---------- bookmarks ---------- */
 
-.inkbook-root button.inkbook-btn.is-marked {
+.inknote-root button.inknote-btn.is-marked {
   color: #dc2626;
 }
 
-.inkbook-root button.inkbook-btn.is-marked svg {
+.inknote-root button.inknote-btn.is-marked svg {
   fill: #dc2626;
 }
 
-.inkbook-ribbon {
+.inknote-ribbon {
   position: absolute;
   top: -4px;
   left: 10px;
@@ -497,16 +497,16 @@
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
 }
 
-.inkbook-tile.is-marked .inkbook-ribbon {
+.inknote-tile.is-marked .inknote-ribbon {
   background: #dc2626;
 }
 
-.inkbook-root button.inkbook-textbtn.is-on {
+.inknote-root button.inknote-textbtn.is-on {
   background: #dc2626;
   color: #fff;
 }
 
-.inkbook-grip {
+.inknote-grip {
   position: absolute;
   right: 4px;
   bottom: 30px;
@@ -525,7 +525,7 @@
 
 /* ---------- whole-page snapshots and page turns ---------- */
 
-.inkbook-base {
+.inknote-base {
   position: absolute;
   left: 0;
   top: 0;
@@ -534,22 +534,22 @@
   display: block;
 }
 
-.inkbook-side {
+.inknote-side {
   visibility: hidden;
 }
 
-.inkbook-view {
+.inknote-view {
   will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .inkbook-view {
+  .inknote-view {
     will-change: auto;
   }
 }
 
 /* Full-screen writing: the editor covers the whole screen and the toolbar folds into a corner button. */
-.inkbook-root.is-focus {
+.inknote-root.is-focus {
   position: fixed;
   inset: 0;
   z-index: calc(var(--layer-modal, 50) - 1);
@@ -558,13 +558,13 @@
   background: var(--background-secondary, #e8e8ec);
 }
 
-.inkbook-root.is-focus .inkbook-toolbar {
+.inknote-root.is-focus .inknote-toolbar {
   display: none;
 }
 
 /* Unfolded: the toolbar is a vertical strip down the right edge, under the corner button. Its groups
    dissolve so every button is one cell in a column; drawing tools first, then edit, then pages. */
-.inkbook-root.is-focus.is-open .inkbook-toolbar {
+.inknote-root.is-focus.is-open .inknote-toolbar {
   display: grid;
   position: absolute;
   z-index: 15;
@@ -585,35 +585,35 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
 }
 
-.inkbook-root.is-focus.is-open .inkbook-zone,
-.inkbook-root.is-focus.is-open .inkbook-toolbar .inkbook-group {
+.inknote-root.is-focus.is-open .inknote-zone,
+.inknote-root.is-focus.is-open .inknote-toolbar .inknote-group {
   display: contents;
 }
 
-.inkbook-root.is-focus.is-open .inkbook-toolbar .inkbook-group > * {
+.inknote-root.is-focus.is-open .inknote-toolbar .inknote-group > * {
   direction: ltr;
 }
 
-.inkbook-root.is-focus.is-open .inkbook-zone-left .inkbook-group > * {
+.inknote-root.is-focus.is-open .inknote-zone-left .inknote-group > * {
   order: 1;
 }
 
-.inkbook-root.is-focus.is-open .inkbook-zone-right .inkbook-group > * {
+.inknote-root.is-focus.is-open .inknote-zone-right .inknote-group > * {
   order: 2;
 }
 
-.inkbook-root.is-focus.is-open button.inkbook-pagelabel {
+.inknote-root.is-focus.is-open button.inknote-pagelabel {
   min-width: 0;
   width: 44px;
   padding: 0;
   font-size: 11px;
 }
 
-.inkbook-root button.inkbook-fab {
+.inknote-root button.inknote-fab {
   display: none;
 }
 
-.inkbook-root.is-focus button.inkbook-fab {
+.inknote-root.is-focus button.inknote-fab {
   position: absolute;
   z-index: 16;
   top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -634,11 +634,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.inkbook-root.is-focus button.inkbook-fab svg {
+.inknote-root.is-focus button.inknote-fab svg {
   width: 20px;
   height: 20px;
 }
 
-.inkbook-root.is-measuring .inkbook-zone {
+.inknote-root.is-measuring .inknote-zone {
   flex-wrap: nowrap;
 }
