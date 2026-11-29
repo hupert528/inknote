@@ -1,62 +1,78 @@
 # Inknote
 
-Lightweight handwritten notebooks for Obsidian (Apple pencil compatibility)
-Everything stored locally and/or in cloud.
+Handwritten notebooks for Obsidian, made for writing with Apple Pencil on iPad. Notes stay in your
+vault as ordinary files: on your device, synced however you already sync Obsidian.
 
 ## Install
 
-1 - Install BRAT in community plugins on Obsidian and enable it
-2 - Copy the repository link into BRAT install
+In Obsidian, open Settings → Community plugins → Browse, search for **Inknote**, install it and
+enable it.
 
-Once Inknote is accepted into Obsidian's community plugins, it can be installed straight from
-Settings → Community plugins → Browse instead.
+**Coming from Inkbook?** Inknote is the same plugin under a new name. Install Inknote, then turn off
+and remove the old Inkbook plugin and reload Obsidian. Your notebooks open as before, and your
+settings and last-read pages are carried over the first time Inknote starts.
 
+## Why Inknote
 
+- **On your device.** Notebooks are `.inknote` files in your vault. No account, no server, works
+  offline. They sync with whatever you use for the rest of your vault.
+- **Lightweight.** The whole plugin is about 160 KB with no dependencies. Ink is stored compactly:
+  a full page of handwriting is usually a few KB.
+- **Smooth.** Pages slide like paper, zooming and scrolling stay sharp without blank patches, and
+  palm rejection keeps a resting hand from making marks.
 
-## Features
+## Writing
 
-- **New notebook:** pencil icon in the left ribbon, the command "Inknote: New notebook", or long-press /
-  right-click a folder → "New ink notebook". Notebooks are ordinary files, so make a folder per
-  subject and as many notebooks as you like.
+- **New notebook:** the pencil icon in the left ribbon, the command "Inknote: New notebook", or
+  long-press / right-click a folder → "New ink notebook".
 - **Pencil draws, fingers navigate.** One finger scrolls a zoomed page, two fingers pinch-zoom.
-- **Pages:** swipe sideways with a finger to turn pages. On the last page, keep swiping
-  (right-to-left, like turning a page forward) until "Release for new page" appears.
-- **Settings** (gear button): page style (squared, lined, dotted, blank), grid size, white or cream
-  paper, and the pencil options (draw with finger, scribble to erase, hold to straighten).
-- **Erase:** scribble back and forth over ink with the pen, or use the eraser tool. The eraser has
-  two modes: **Precise** rubs out only the ink under the circle (cutting strokes in two where
-  needed); **Stroke** removes every stroke it passes over.
-- **Straight lines and circles:** draw, then pause with the pencil still down for a moment (about
-  a fifth of a second). Still holding, move the pencil to adjust: a line's end follows it, a circle
-  grows or shrinks.
-- **Picks up where you left off:** each notebook reopens on the page, zoom and scroll position you
-  last had.
-- **Lasso:** circle some ink, then drag it to move, or use the popup to copy / cut / duplicate /
-  delete. Tap a single stroke, text box or picture to select just that. Corner handles resize, the
-  handle on top turns. Paste works on any page or in another notebook. Tapping a colour recolours
-  the selection.
-- **Text boxes** (T "Add text" tool, last of the tools): tap the page and type; tap a text box to change it. Colour and the three
-  text sizes apply while typing. Tap elsewhere or hide the keyboard to finish. Move, resize or turn a
-  text box with the lasso; the lasso popup also has **Edit text**.
-- **Pictures** (picture button, or paste on desktop): a photo from the camera roll / Files, or a
-  picture already in the vault. Camera photos are scaled down to 2000 px and saved as JPEG in your
-  attachments folder (usually 200–500 KB each); the notebook only links to them, so keep them in
-  the vault. Pictures sit under the ink, so you can write on them.
-- **Undo** also covers adding, deleting, moving and importing pages.
-- **All pages:** tap the page number (or the grid button next to it) for a thumbnail overview. Tap a
-  page to jump to it; drag a page by its ⠿ handle (or hold the page) to move it; tap **Select** to
-  pick pages to export as a PDF or delete.
-- **Bookmarks:** the bookmark button next to the page number marks the current page (it turns red).
-  In All pages, bookmarked pages have a red ribbon — tap any ribbon to add or remove a bookmark —
-  and **Bookmarks** shows only those pages.
-- **Import a PDF** (⋯ menu): from the vault or from the device (Files app on iPad). Each PDF page
-  becomes a notebook page you can write on. On desktop you can also paste a PDF file with Ctrl/Cmd+V.
-  PDFs from the device are saved into your attachments folder; the notebook links to them, so keep
-  the PDF in the vault.
-- **Export** (⋯ menu): whole notebook or chosen pages as PDF (ink stays vector; imported PDF pages
-  are embedded at 200 dpi), or the current page as PNG. The file is saved next to the notebook; on
-  iPad the share sheet opens too.
+  (Finger drawing can be turned on in the gear menu.)
+- **Tools:** pen, highlighter, eraser, lasso and text, in the middle of the toolbar, with the
+  colour and three sizes beside them. Tap the colour dot for more colours or a custom one.
+- **Erase:** the eraser has two modes. **Precise** rubs out only the ink under the circle;
+  **Stroke** removes every stroke it touches. You can also scribble back and forth over ink with
+  the pen.
+- **Straight lines and circles:** draw, then keep the pencil down for a moment. The shape snaps
+  straight or round; still holding, move the pencil to adjust it.
+- **Lasso:** circle ink to select it, or tap a single stroke, text box or picture. Drag to move,
+  use the corner handles to resize and the top handle to turn. The popup copies, cuts, duplicates
+  and deletes. Tapping a colour recolours the selection. Paste works on any page or notebook.
+- **Text boxes:** choose the T tool, tap the page and type. Tap a text box to change it.
+- **Pictures:** the picture button adds a photo from the camera roll or Files, or a picture from
+  your vault. Photos are scaled to 2000 px and saved as JPEG in your attachments folder; the
+  notebook links to them. Pictures sit under the ink, so you can write on them.
+- **Undo and redo** cover your writing and page changes too: adding, moving and deleting pages.
 
-Defaults (page style, stabilisation strength, pressure, finger drawing…) are in Settings → Inknote.
+## Pages
 
+- **Turn pages** by swiping sideways with a finger, with the arrows beside the page number, or with
+  the arrow keys. On the last page, keep swiping until "Release for new page" appears to add one.
+- **All pages:** tap the page number for thumbnails of every page. Tap one to open it, drag it by
+  its ⠿ handle to reorder, or tap **Select** to export or delete several.
+- **Bookmarks:** the bookmark button marks the current page. In All pages, bookmarked pages have a
+  red ribbon (tap a ribbon to add or remove one) and **Bookmarks** shows only those pages.
+- **Picks up where you left off:** each notebook reopens on the page, zoom and position you left.
 
+## Full-screen writing
+
+The ⤢ button fills the whole screen with the page, zoomed to its width. The toolbar folds into one
+round button in the corner, which shows the tool you are holding in its colour. Tap it to open the
+tools as a strip down the right edge, and tap again to tuck them away. Leave with ⤡ in the strip, or
+Esc on a keyboard.
+
+## PDFs and export
+
+- **Import a PDF** (⋯ menu) from the vault or from your device. Each PDF page becomes a notebook
+  page you can write on. The PDF is saved into your attachments folder.
+- **Export** (⋯ menu) the whole notebook or chosen pages as a PDF (ink stays sharp at any zoom), or
+  the current page as a PNG. The file is saved next to the notebook; on iPad the share sheet opens.
+
+## Settings
+
+The gear button holds the page style (squared, lined, dotted or blank), grid size, white or cream
+paper, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
+for new notebooks, stroke smoothing and pressure are in Settings → Inknote.
+
+## Licence
+
+MIT

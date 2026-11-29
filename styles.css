@@ -1,6 +1,6 @@
-.inknote-content {
-  padding: 0 !important;
-  overflow: hidden !important;
+.workspace-leaf-content[data-type="inknote-view"] > .view-content.inknote-content {
+  padding: 0;
+  overflow: hidden;
 }
 
 .inknote-error {
@@ -202,7 +202,6 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  overflow: clip;
   overscroll-behavior: none;
   background: var(--background-secondary, #e8e8ec);
   touch-action: none;
@@ -490,15 +489,18 @@
   position: absolute;
   top: -4px;
   left: 10px;
-  width: 22px;
-  height: 30px;
+  width: 0;
+  height: 22px;
   cursor: pointer;
-  background: rgba(120, 120, 130, 0.18);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  /* a bookmark ribbon: two side borders make the strip, the transparent bottom cuts the notch */
+  border-left: 11px solid rgba(120, 120, 130, 0.18);
+  border-right: 11px solid rgba(120, 120, 130, 0.18);
+  border-bottom: 8px solid transparent;
 }
 
 .inknote-tile.is-marked .inknote-ribbon {
-  background: #dc2626;
+  border-left-color: #dc2626;
+  border-right-color: #dc2626;
 }
 
 .inknote-root button.inknote-textbtn.is-on {
@@ -562,44 +564,35 @@
   display: none;
 }
 
-/* Unfolded: the toolbar is a vertical strip down the right edge, under the corner button. Its groups
-   dissolve so every button is one cell in a column; drawing tools first, then edit, then pages. */
+/* Unfolded: the toolbar is a vertical strip down the right edge, under the corner button. Each zone
+   becomes a column of buttons (drawing tools first, then edit, then pages); fitStrip() stacks them
+   and starts another column to the left when the screen is too short. */
 .inknote-root.is-focus.is-open .inknote-toolbar {
-  display: grid;
+  display: block;
   position: absolute;
   z-index: 15;
   top: calc(env(safe-area-inset-top, 0px) + 60px);
   right: calc(env(safe-area-inset-right, 0px) + 6px);
   left: auto;
-  grid-template-columns: none;
-  grid-template-areas: none;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  justify-items: center;
-  align-items: center;
-  gap: 4px 2px;
-  padding: 6px 2px;
-  direction: rtl;   /* a second column, if needed, grows leftwards away from the edge */
+  padding: 0;
   border: 1px solid var(--background-modifier-border, #dcdce0);
   border-radius: 14px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
 }
 
-.inknote-root.is-focus.is-open .inknote-zone,
+.inknote-root.is-focus.is-open .inknote-zone {
+  position: absolute;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
 .inknote-root.is-focus.is-open .inknote-toolbar .inknote-group {
-  display: contents;
-}
-
-.inknote-root.is-focus.is-open .inknote-toolbar .inknote-group > * {
-  direction: ltr;
-}
-
-.inknote-root.is-focus.is-open .inknote-zone-left .inknote-group > * {
-  order: 1;
-}
-
-.inknote-root.is-focus.is-open .inknote-zone-right .inknote-group > * {
-  order: 2;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .inknote-root.is-focus.is-open button.inknote-pagelabel {

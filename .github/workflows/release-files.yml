@@ -49,3 +49,11 @@ jobs:
 
       - name: Attach main.js, manifest.json and styles.css
         run: gh release upload "$TAG" main.js manifest.json styles.css --clobber
+
+      - name: Put the version in the release title
+        run: |
+          title=$(gh release view "$TAG" --json name --jq .name)
+          case "$title" in
+            *"$TAG"*) echo "Title already has the version: $title" ;;
+            *) gh release edit "$TAG" --title "Inknote $TAG" ;;
+          esac

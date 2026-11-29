@@ -1215,7 +1215,7 @@ class Editor {
   fitToolbar() {
     const z = this.toolbar.children, W = this.toolbar.clientWidth;
     if (this.focusMode && this.focusOpen) { this.fitStrip(); return; }
-    this.toolbar.style.gridTemplateRows = '';
+    this.clearStrip();
     if (!W || z.length < 3) return;
     // Measure each zone on one line: a zone that has already wrapped would report its squeezed width.
     this.root.classList.add('is-measuring');
@@ -1226,15 +1226,39 @@ class Editor {
     this.root.classList.toggle('is-narrow', !oneRow);
   }
 
-  /* Full-screen toolbar: one column of buttons down the right edge, under the corner button. If the
-     screen is too short for them all, the rest continue in a second column beside it. */
+  /* Full-screen toolbar: the zones are columns of buttons down the right edge, under the corner button.
+     They stack in one column while they fit; the rest start a new column to the left. */
   fitStrip() {
-    const t = this.toolbar, items = t.querySelectorAll('.inknote-group > *');
-    let n = 0;
-    for (const b of items) if (b.style.display !== 'none') n++;
-    const room = this.root.clientHeight - (t.offsetTop || 60) - 16;
-    const rows = Math.max(4, Math.min(n, Math.floor((room - 12) / 44)));
-    t.style.gridTemplateRows = `repeat(${rows}, 40px)`;
+    const t = this.toolbar, pad = 6, gap = 8;
+    const room = this.root.clientHeight - t.offsetTop - 16 - 2 * pad;
+    const zones = [t.children[1], t.children[0], t.children[2]];   // tools, edit, pages
+    const cols = [];
+    for (const z of zones) {
+      const h = z.offsetHeight;
+      if (!h) continue;
+      let c = cols[cols.length - 1];
+      if (!c || c.h + gap + h > room) cols.push(c = { h: -gap, w: 0, zones: [] });
+      c.zones.push(z); c.h += gap + h; c.w = Math.max(c.w, z.offsetWidth);
+    }
+    let right = pad, H = 0;
+    for (const c of cols) {
+      let top = pad;
+      for (const z of c.zones) {
+        z.style.top = top + 'px';
+        z.style.right = right + (c.w - z.offsetWidth) / 2 + 'px';
+        top += z.offsetHeight + gap;
+      }
+      right += c.w + gap; H = Math.max(H, c.h);
+    }
+    t.style.width = right - gap + pad + 'px';
+    t.style.height = H + 2 * pad + 'px';
+  }
+
+  /* Back to the ordinary toolbar: drop the strip's positions. */
+  clearStrip() {
+    const t = this.toolbar;
+    t.style.width = t.style.height = '';
+    for (const z of t.children) z.style.top = z.style.right = '';
   }
 
   fit() {
