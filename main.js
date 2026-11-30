@@ -373,8 +373,9 @@ function cutStroke(s, cx, cy, R) {
   return out.filter((q) => q.length >= 6 && pathLength(q, 3) > 0.25).map((q) => Object.assign({}, s, { p: q }));
 }
 
-/* Recognises a straight line { k:'line', ax, ay, bx, by, pr } or a circle / ellipse
-   { k:'ell', cx, cy, rx, ry, rot, pr } in the points p, or returns null. */
+/* Recognises a straight line { k:'line', ax, ay, bx, by, pr }, a circle / ellipse
+   { k:'ell', cx, cy, rx, ry, rot, pr } or a rectangle { k:'rect', cx, cy, hx, hy, rot, pr } in the
+   points p, or returns null. */
 function recognizeShape(p) {
   const n = p.length / 3;
   if (n < 3) return null;
@@ -388,16 +389,19 @@ function recognizeShape(p) {
   const chord = Math.hypot(bx - ax, by - ay);
   // A line: the ink is nearly as short as the straight path from start to end. 0.8 lets fairly
   // rough lines through; anything that bends a lot or doubles back is not a line.
-  if (chord / len > 0.8) return { k: 'line', ax, ay, bx, by, pr };
+  if (chord / len > 0.8) {
+    // ...and no part of it bows away from the straight path: a "{", "(" or "S" is nearly as short
+    // as its chord too, but its middle sits well off to one side.
+    let dev = 0;
+    for (let i = 3; i < p.length - 3; i += 3) dev = Math.max(dev, Math.abs((bx - ax) * (ay - p[i + 1]) - (ax - p[i]) * (by - ay)) / chord);
+    return dev <= Math.max(1.2, 0.07 * chord) ? { k: 'line', ax, ay, bx, by, pr } : null;
+  }
   if (chord / len < 0.3) {
     const b = ptsBox(p, 3);
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
     let rx = (b.x1 - b.x0) / 2, ry = (b.y1 - b.y0) / 2;
     if (rx < 4 || ry < 4) return null;
-    let err = 0;
-    for (let i = 0; i < p.length; i += 3) err += Math.abs(Math.hypot((p[i] - cx) / rx, (p[i + 1] - cy) / ry) - 1);
-    if (err / n > 0.15) return null;
-    // Must actually go most of the way round, so a "C" or "U" isn't turned into a circle.
+    // Must actually go most of the way round, so a "C" or "U" isn't turned into a closed shape.
     let turn = 0;
     for (let i = 3; i < p.length; i += 3) {
       let d = Math.atan2(p[i + 1] - cy, p[i] - cx) - Math.atan2(p[i - 2] - cy, p[i - 3] - cx);
@@ -405,14 +409,74 @@ function recognizeShape(p) {
       turn += d;
     }
     if (Math.abs(turn) < Math.PI * 1.6) return null;
+    // Circle or rectangle: whichever outline the ink stays closer to.
+    let err = 0;
+    for (let i = 0; i < p.length; i += 3) err += Math.abs(Math.hypot((p[i] - cx) / rx, (p[i + 1] - cy) / ry) - 1);
+    err /= n;
+    const rect = fitRect(p, pr);
+    if (rect && rect.err < err && rect.err < 0.09) return rect.sh;
+    if (err > 0.15) return null;
     if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.18) rx = ry = (rx + ry) / 2;
     return { k: 'ell', cx, cy, rx, ry, rot: 0, pr };
   }
   return null;
 }
 
+/* The rectangle the points p hug most closely, turned to whichever angle gives the smallest box
+   (straightened if it is nearly level), with how far the ink strays from its outline on average
+   (as a share of its size). */
+function fitRect(p, pr) {
+  let best = null;
+  for (let deg = -45; deg < 45; deg++) {
+    const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const u = p[i] * c + p[i + 1] * s, v = -p[i] * s + p[i + 1] * c;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area) best = { area, a, u0, u1, v0, v1 };
+  }
+  if (Math.abs(best.a) < 7 * Math.PI / 180) {              // nearly level: make it exactly level
+    const b = ptsBox(p, 3);
+    best = { a: 0, u0: b.x0, u1: b.x1, v0: b.y0, v1: b.y1 };
+  }
+  const c = Math.cos(best.a), s = Math.sin(best.a);
+  let hx = (best.u1 - best.u0) / 2, hy = (best.v1 - best.v0) / 2, mu = (best.u0 + best.u1) / 2, mv = (best.v0 + best.v1) / 2;
+  if (hx < 4 || hy < 4) return null;
+  // Put each side through the middle of the ink along it, not its outermost wobble: average the
+  // points near that side, leaving out the corners.
+  const side = [[], [], [], []];
+  for (let i = 0; i < p.length; i += 3) {
+    const u = p[i] * c + p[i + 1] * s - mu, v = -p[i] * s + p[i + 1] * c - mv;
+    if (Math.abs(v) < hy * 0.7) { if (u > hx * 0.6) side[1].push(u); else if (u < -hx * 0.6) side[3].push(u); }
+    if (Math.abs(u) < hx * 0.7) { if (v > hy * 0.6) side[2].push(v); else if (v < -hy * 0.6) side[0].push(v); }
+  }
+  const avg = (q, d) => (q.length ? q.reduce((x, y) => x + y, 0) / q.length : d);
+  const r = avg(side[1], hx), l = avg(side[3], -hx), bt = avg(side[2], hy), tp = avg(side[0], -hy);
+  mu += (r + l) / 2; mv += (bt + tp) / 2; hx = (r - l) / 2; hy = (bt - tp) / 2;
+  if (hx < 4 || hy < 4) return null;
+  let err = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = Math.abs(p[i] * c + p[i + 1] * s - mu), y = Math.abs(-p[i] * s + p[i + 1] * c - mv);
+    err += x <= hx && y <= hy ? Math.min(hx - x, hy - y) : Math.hypot(Math.max(0, x - hx), Math.max(0, y - hy));
+  }
+  err /= (p.length / 3) * ((hx + hy) / 2);
+  return { err, sh: { k: 'rect', cx: mu * c - mv * s, cy: mu * s + mv * c, hx, hy, rot: best.a, pr } };
+}
+
 function shapePts(sh) {
   if (sh.k === 'line') return [r2(sh.ax), r2(sh.ay), sh.pr, r2(sh.bx), r2(sh.by), sh.pr];
+  if (sh.k === 'rect') {
+    // Starts mid-way along the top edge so the join is on a straight side; points just either side
+    // of each corner keep the corners sharp (the ink is drawn as curves through its points).
+    const c = Math.cos(sh.rot), s = Math.sin(sh.rot), hx = sh.hx, hy = sh.hy, d = Math.min(0.6, 0.05 * Math.min(hx, hy));
+    const loc = [[0, -hy], [hx - d, -hy], [hx, -hy], [hx, -hy + d], [hx, hy - d], [hx, hy], [hx - d, hy],
+      [-hx + d, hy], [-hx, hy], [-hx, hy - d], [-hx, -hy + d], [-hx, -hy], [-hx + d, -hy], [0, -hy]];
+    const out = [];
+    for (const [x, y] of loc) out.push(r2(sh.cx + x * c - y * s), r2(sh.cy + x * s + y * c), sh.pr);
+    return out;
+  }
   const out = [], steps = 72, c = Math.cos(sh.rot), s = Math.sin(sh.rot);
   for (let i = 0; i <= steps; i++) {
     const a = (i / steps) * Math.PI * 2, x = sh.rx * Math.cos(a), y = sh.ry * Math.sin(a);
@@ -421,7 +485,7 @@ function shapePts(sh) {
   return out;
 }
 
-/* Returns corrected points for a straight line or circle/ellipse, or null. */
+/* Returns corrected points for a straight line, circle/ellipse or rectangle, or null. */
 function recognize(p) {
   const sh = recognizeShape(p);
   return sh ? shapePts(sh) : null;
@@ -810,6 +874,7 @@ class Editor {
     this.origin = { x: 0, y: 0, k: 1 };  // where the page really is on screen, measured at pen-down
     this.gestureQueued = false;
     this.penUpAt = 0;
+    this.penNearAt = -1e9;            // when the pencil was last seen hovering over the screen
     this.pdfDocs = new Map();         // vault path -> Promise<pdf.js document>
     this.bgLow = new Map();           // "path#page" -> low-res render (small LRU)
     this.bgThumb = new Map();         // "path#page" -> thumbnail render
@@ -1601,8 +1666,12 @@ class Editor {
         this.touches.clear(); this.endGesture(true);
       }
       if (this.act && !this.act.touch) return;              // pencil is down: this is a resting palm
-      // A hand landing right after the pencil lifts is a palm, not a scroll.
-      if (!this.touches.size && performance.now() - this.penUpAt < 500) return;
+      // A hand landing just after the pencil lifts, or while the pencil hovers over the screen
+      // (iPads that sense a hovering pencil), is a palm, not a scroll.
+      const now = performance.now();
+      if (!this.touches.size && (now - this.penUpAt < 500 || now - this.penNearAt < 400)) return;
+      // A contact far bigger than a fingertip is the side of a hand.
+      if (Math.max(e.width || 0, e.height || 0) >= 90) return;
       this.touches.set(e.pointerId, { x: e.clientX - this.rect.left, y: e.clientY - this.rect.top });
       if (this.prefs.fingerDraw && this.touches.size === 1 && !this.act) { this.measureOrigin(); this.beginAct(e); return; }
       if (this.act) this.cancelAct();                       // second finger: stop drawing, start pinch
@@ -1632,6 +1701,7 @@ class Editor {
   onMove(e) {
     const a = this.act;
     if (a && a.id === e.pointerId) { this.moveAct(e); return; }
+    if (e.pointerType === 'pen' && !e.buttons) this.pencilNear();
     const t = this.touches.get(e.pointerId);
     if (t && this.gesture) {
       t.x = e.clientX - this.rect.left; t.y = e.clientY - this.rect.top;
@@ -1655,6 +1725,19 @@ class Editor {
       // After a pinch the remaining finger only pans; it never turns the page.
       if (this.touches.size) this.beginGesture(this.gesture.pinched || this.gesture.mode === 'pinch');
       else this.endGesture(false);
+    }
+  }
+
+  /* The pencil is hovering just above the screen, so it is about to write: a one-finger scroll that
+     has only just started is the writing hand coming down. Put the page back where it was. */
+  pencilNear() {
+    const now = performance.now(), g = this.gesture;
+    this.penNearAt = now;
+    if (g && !g.pinched && g.mode !== 'swipe' && now - g.t0 < 1500) {
+      this.endGesture(true);
+      this.touches.clear();
+      this.scale = g.v0.scale; this.tx = g.v0.tx; this.ty = g.v0.ty;
+      this.clampPan(); this.applyTransform();
     }
   }
 
@@ -1730,8 +1813,16 @@ class Editor {
       pinched: !!pinched || two,
       armed: false,
       t0: old ? old.t0 : performance.now(),
+      // One finger right after writing is most likely the writing hand settling: it has to move
+      // further, and for a moment longer, before the page follows.
+      ...this.fingerSlop(two || pinched),
       v0: old ? old.v0 : { scale: this.scale, tx: this.tx, ty: this.ty },   // view before any finger moved it
     };
+  }
+
+  fingerSlop(none) {
+    const now = performance.now(), writing = now - Math.max(this.penUpAt, this.penNearAt) < 3000;
+    return none || !writing ? { settle: 0, slop: 10 } : { settle: now + 160, slop: 24 };
   }
 
   moveGesture() {
@@ -1753,14 +1844,23 @@ class Editor {
       this.clampPan(); this.applyTransform();
       return;
     }
-    const dx = c.x - g.cx, dy = c.y - g.cy;
+    let dx = c.x - g.cx, dy = c.y - g.cy;
+    // A palm that lands just before the pencil moves a little as it settles. Holding the page still
+    // for the first moment means it never visibly jumps when the pencil then cancels the scroll.
+    if (g.settle && performance.now() < g.settle) {
+      if (!g.settleTimer) g.settleTimer = setTimeout(() => { if (this.gesture === g) this.moveGesture(); }, g.settle - performance.now() + 5);
+      return;
+    }
     if (g.mode === 'undecided') {
-      if (Math.hypot(dx, dy) < 8) return;
+      if (Math.hypot(dx, dy) < g.slop) return;
       // A sideways drag turns the page, unless the zoomed page can still scroll that way.
       const r = this.panRange();
       const stuck = dx < 0 ? this.tx <= r.x[0] + 0.5 : this.tx >= r.x[1] - 0.5;
       g.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && stuck ? 'swipe' : 'pan';
       if (g.mode === 'swipe') { if (this.turnState) this.finishTurn(); this.showSides(true); }
+      // A scroll follows the finger from here on, so the page doesn't jump by the distance it took
+      // to decide. (A page swipe keeps counting from the start: its distance decides the turn.)
+      if (g.mode === 'pan') { g.cx = c.x; g.cy = c.y; dx = dy = 0; }
     }
     if (g.mode === 'pan') {
       this.tx = g.tx + dx; this.ty = g.ty + dy;
@@ -1881,7 +1981,10 @@ class Editor {
       // Still holding after the snap: the pen drags a line's end point, or resizes (and turns) a
       // circle / ellipse around its centre.
       if (sh.k === 'line') { sh.bx = x; sh.by = y; }
-      else {
+      else if (sh.k === 'rect') {
+        const b = a.base, k = Math.max(0.05, Math.hypot(x - b.cx, y - b.cy) / a.d0);
+        sh.hx = b.hx * k; sh.hy = b.hy * k;
+      } else {
         const b = a.base, k = Math.max(0.05, Math.hypot(x - b.cx, y - b.cy) / a.d0);
         sh.rx = b.rx * k; sh.ry = b.ry * k;
         if (b.rx !== b.ry) sh.rot = b.rot + Math.atan2(y - b.cy, x - b.cx) - a.a0;
@@ -1905,7 +2008,7 @@ class Editor {
       const sh = recognizeShape(a.s.p.concat([r2(a.rx), r2(a.ry), r2(a.sp)]));
       if (!sh) return;
       a.shape = sh; a.snapped = shapePts(sh); a.base = Object.assign({}, sh);
-      if (sh.k === 'ell') {
+      if (sh.k === 'ell' || sh.k === 'rect') {
         a.d0 = Math.max(4, Math.hypot(a.rx - sh.cx, a.ry - sh.cy));
         a.a0 = Math.atan2(a.ry - sh.cy, a.rx - sh.cx);
       }

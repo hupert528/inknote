@@ -32,8 +32,10 @@ settings and last-read pages are carried over the first time Inknote starts.
 - **Erase:** the eraser has two modes. **Precise** rubs out only the ink under the circle;
   **Stroke** removes every stroke it touches. You can also scribble back and forth over ink with
   the pen.
-- **Straight lines and circles:** draw, then keep the pencil down for a moment. The shape snaps
-  straight or round; still holding, move the pencil to adjust it.
+- **Lines, circles and rectangles:** draw, then keep the pencil down for a moment. A line snaps
+  straight, a loop snaps to a circle or ellipse, and a four-sided loop to a rectangle (tilted ones
+  too). Still holding, move the pencil to adjust it. Curvy strokes such as brackets and braces are
+  left as you drew them.
 - **Lasso:** circle ink to select it, or tap a single stroke, text box or picture. Drag to move,
   use the corner handles to resize and the top handle to turn. The popup copies, cuts, duplicates
   and deletes. Tapping a colour recolours the selection. Paste works on any page or notebook.
