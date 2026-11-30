@@ -39,10 +39,15 @@ settings and last-read pages are carried over the first time Inknote starts.
 - **Lasso:** circle ink to select it, or tap a single stroke, text box or picture. Drag to move,
   use the corner handles to resize and the top handle to turn. The popup copies, cuts, duplicates
   and deletes. Tapping a colour recolours the selection. Paste works on any page or notebook.
-- **Text boxes:** choose the T tool, tap the page and type. Tap a text box to change it.
+- **Text boxes:** choose the T tool and tap empty space to type. Tap a text box once to select it:
+  drag it to move it, drag a corner to make the text bigger or smaller, drag the bar on its left or
+  right side to make the box wider or narrower, or turn it with the handle on top. Tap it again (or
+  **Edit text**) to type in it. The lasso selects text boxes too.
 - **Pictures:** the picture button adds a photo from the camera roll or Files, or a picture from
-  your vault. Photos are scaled to 2000 px and saved as JPEG in your attachments folder; the
-  notebook links to them. Pictures sit under the ink, so you can write on them.
+  your vault; on desktop you can also paste one. Pictures are stored inside the notebook, so no
+  extra files appear in your vault, and copying a picture to another notebook brings it along.
+  Photos are scaled to 2000 px first to keep notebooks small. Pictures sit under the ink, so you
+  can write on them.
 - **Undo and redo** cover your writing and page changes too: adding, moving and deleting pages.
 
 ## Pages
@@ -69,10 +74,16 @@ Esc on a keyboard.
 - **Export** (⋯ menu) the whole notebook or chosen pages as a PDF (ink stays sharp at any zoom), or
   the current page as a PNG. The file is saved next to the notebook; on iPad the share sheet opens.
 
+## Dark pages
+
+Turn on **Dark page** in the gear menu to show pages dark with light ink. Black ink shows as
+near-white and other colours brighten, but the notebook keeps its real colours, so PDF and PNG
+exports and other devices still see them as written.
+
 ## Settings
 
 The gear button holds the page style (squared, lined, dotted or blank), grid size, white or cream
-paper, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
+paper, dark pages, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
 for new notebooks, stroke smoothing and pressure are in Settings → Inknote.
 
 ## Licence
