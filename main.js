@@ -12,6 +12,31 @@ const PAPERS = {
   white: { bg: '#ffffff', line: '#c3cfe0', dot: '#9aa8bd' },
   cream: { bg: '#fbf6e6', line: '#d6ccb0', dot: '#b3a784' },
 };
+// Dark pages are a way of showing a notebook, not a kind of paper: the file keeps its real colours,
+// and PDF / PNG exports always come out light.
+const DARK_PAPER = { bg: '#1f2023', line: '#363a42', dot: '#4f5563' };
+
+/* The colour ink is shown in on a dark page: dark colours turn light (black becomes near-white, navy
+   becomes a soft blue) and keep their hue; colours that are already light stay as they are. */
+const darkCache = new Map();
+function darkInk(c) {
+  let out = darkCache.get(c);
+  if (out) return out;
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c || '');
+  if (!m) return c;
+  let h = m[1];
+  if (h.length === 3) h = h.replace(/./g, '$&$&');
+  const r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let l = (mx + mn) / 2, sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0, hue = 0;
+  if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  if (l < 0.55) l = 0.55 + (0.55 - l) * 0.75;
+  const C = (1 - Math.abs(2 * l - 1)) * sat, X = C * (1 - Math.abs((hue % 2) - 1)), M = l - C / 2;
+  const [R, G, B] = hue < 1 ? [C, X, 0] : hue < 2 ? [X, C, 0] : hue < 3 ? [0, C, X] : hue < 4 ? [0, X, C] : hue < 5 ? [X, 0, C] : [C, 0, X];
+  out = '#' + [R, G, B].map((v) => Math.round((v + M) * 255).toString(16).padStart(2, '0')).join('');
+  darkCache.set(c, out);
+  return out;
+}
 const TEMPLATES = { squared: 'Squared', lined: 'Lined', dotted: 'Dotted', blank: 'Blank' };
 const SPACINGS = [[5 * MM, 'Small (5 mm)'], [7 * MM, 'Medium (7 mm)'], [10 * MM, 'Large (10 mm)']];
 const HL_ALPHA = 0.35;
@@ -37,6 +62,7 @@ const DEFAULT_PREFS = {
   fingerDraw: false, scribbleErase: true, holdSnap: true, pressure: true,
   stabilize: 0.4,
   template: 'squared', spacing: 5 * MM, paper: 'white', landscape: false,
+  dark: false,                              // show pages dark with light ink
 };
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -51,7 +77,18 @@ function newNotebook(prefs, opts) {
     h: o.landscape ? A4[0] : A4[1],
     spacing: prefs.spacing, paper: prefs.paper,
     pages: [{ id: uid(), tpl: o.template, strokes: [] }],
+    pics: {},
   };
+}
+
+/* Pictures live inside the notebook: nb.pics maps an id to the picture as a data: URL, and a picture
+   on a page has src 'pic:<id>'. The id is a fingerprint of the picture, so the same picture pasted
+   twice is stored once. (Older notebooks link to picture files in the vault instead; those still work.) */
+const PIC = 'pic:';
+function picId(data) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < data.length; i += 7) { h ^= data.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36) + data.length.toString(36);
 }
 
 /* ------------------------------------------------------------------ */
@@ -130,12 +167,19 @@ function cleanItem(it) {
 const packCache = new WeakMap();              // strokes are never changed in place once on a page
 
 function serializeNotebook(nb) {
-  const styles = [], index = new Map();
-  let hasItems = false;
+  const styles = [], index = new Map(), pics = {};
+  let hasItems = false, hasPics = false;
   const pg = nb.pages.map((page) => {
     const o = { id: page.id, tpl: page.tpl };
     if (page.bg) o.bg = page.bg;
-    if (page.items && page.items.length) { o.items = page.items; hasItems = true; }
+    if (page.items && page.items.length) {
+      o.items = page.items; hasItems = true;
+      // Only pictures still on a page are saved (ones deleted earlier stay in memory for undo).
+      for (const it of page.items) {
+        const data = it.k === 'img' && it.src.startsWith(PIC) && nb.pics && nb.pics[it.src.slice(PIC.length)];
+        if (data) { pics[it.src.slice(PIC.length)] = data; hasPics = true; }
+      }
+    }
     if (page.mark) { o.mark = 1; hasItems = true; }
     o.ink = [];
     for (const s of page.strokes) {
@@ -150,21 +194,28 @@ function serializeNotebook(nb) {
   });
   // The page list is called `pg`, not `pages`, so an older copy of the plugin on another device
   // refuses the file (and leaves it untouched) instead of opening it as an empty notebook.
-  // Text boxes, pictures and bookmarks need version 3; without them the file stays readable by version 2 plugins.
-  return JSON.stringify({ version: hasItems ? 3 : 2, w: nb.w, h: nb.h, spacing: nb.spacing, paper: nb.paper, styles, pg });
+  // Text boxes, pictures and bookmarks need version 3; without them the file stays readable by version 2
+  // plugins. Pictures stored inside the notebook need version 4, so an older plugin on another device
+  // refuses the file instead of saving over it without them.
+  const o = { version: hasPics ? 4 : hasItems ? 3 : 2, w: nb.w, h: nb.h, spacing: nb.spacing, paper: nb.paper, styles, pg };
+  if (hasPics) o.pics = pics;
+  return JSON.stringify(o);
 }
 
 function parseNotebook(text, prefs) {
   if (!text || !text.trim()) return newNotebook(prefs);
   const d = JSON.parse(text);
   if (!d || typeof d !== 'object') throw new Error('Not an Inknote notebook');
-  if (d.version > 3) throw new Error('it was made by a newer version of Inknote — update the plugin on this device');
+  if (d.version > 4) throw new Error('it was made by a newer version of Inknote — update the plugin on this device');
   const v2 = Array.isArray(d.pg);
   if (!v2 && !Array.isArray(d.pages)) throw new Error('Not an Inknote notebook');
   const nb = {
     version: 2, w: +d.w || A4[0], h: +d.h || A4[1],
-    spacing: +d.spacing || 5 * MM, paper: PAPERS[d.paper] ? d.paper : 'white', pages: [],
+    spacing: +d.spacing || 5 * MM, paper: PAPERS[d.paper] ? d.paper : 'white', pages: [], pics: {},
   };
+  if (d.pics && typeof d.pics === 'object') {
+    for (const id in d.pics) if (typeof d.pics[id] === 'string' && d.pics[id].startsWith('data:image/')) nb.pics[id] = d.pics[id];
+  }
   const styles = Array.isArray(d.styles) ? d.styles : [];
   for (const src of v2 ? d.pg : d.pages) {
     if (!src) continue;
@@ -373,8 +424,9 @@ function cutStroke(s, cx, cy, R) {
   return out.filter((q) => q.length >= 6 && pathLength(q, 3) > 0.25).map((q) => Object.assign({}, s, { p: q }));
 }
 
-/* Recognises a straight line { k:'line', ax, ay, bx, by, pr } or a circle / ellipse
-   { k:'ell', cx, cy, rx, ry, rot, pr } in the points p, or returns null. */
+/* Recognises a straight line { k:'line', ax, ay, bx, by, pr }, a circle / ellipse
+   { k:'ell', cx, cy, rx, ry, rot, pr } or a rectangle { k:'rect', cx, cy, hx, hy, rot, pr } in the
+   points p, or returns null. */
 function recognizeShape(p) {
   const n = p.length / 3;
   if (n < 3) return null;
@@ -388,16 +440,19 @@ function recognizeShape(p) {
   const chord = Math.hypot(bx - ax, by - ay);
   // A line: the ink is nearly as short as the straight path from start to end. 0.8 lets fairly
   // rough lines through; anything that bends a lot or doubles back is not a line.
-  if (chord / len > 0.8) return { k: 'line', ax, ay, bx, by, pr };
+  if (chord / len > 0.8) {
+    // ...and no part of it bows away from the straight path: a "{", "(" or "S" is nearly as short
+    // as its chord too, but its middle sits well off to one side.
+    let dev = 0;
+    for (let i = 3; i < p.length - 3; i += 3) dev = Math.max(dev, Math.abs((bx - ax) * (ay - p[i + 1]) - (ax - p[i]) * (by - ay)) / chord);
+    return dev <= Math.max(1.2, 0.07 * chord) ? { k: 'line', ax, ay, bx, by, pr } : null;
+  }
   if (chord / len < 0.3) {
     const b = ptsBox(p, 3);
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
     let rx = (b.x1 - b.x0) / 2, ry = (b.y1 - b.y0) / 2;
     if (rx < 4 || ry < 4) return null;
-    let err = 0;
-    for (let i = 0; i < p.length; i += 3) err += Math.abs(Math.hypot((p[i] - cx) / rx, (p[i + 1] - cy) / ry) - 1);
-    if (err / n > 0.15) return null;
-    // Must actually go most of the way round, so a "C" or "U" isn't turned into a circle.
+    // Must actually go most of the way round, so a "C" or "U" isn't turned into a closed shape.
     let turn = 0;
     for (let i = 3; i < p.length; i += 3) {
       let d = Math.atan2(p[i + 1] - cy, p[i] - cx) - Math.atan2(p[i - 2] - cy, p[i - 3] - cx);
@@ -405,14 +460,74 @@ function recognizeShape(p) {
       turn += d;
     }
     if (Math.abs(turn) < Math.PI * 1.6) return null;
+    // Circle or rectangle: whichever outline the ink stays closer to.
+    let err = 0;
+    for (let i = 0; i < p.length; i += 3) err += Math.abs(Math.hypot((p[i] - cx) / rx, (p[i + 1] - cy) / ry) - 1);
+    err /= n;
+    const rect = fitRect(p, pr);
+    if (rect && rect.err < err && rect.err < 0.09) return rect.sh;
+    if (err > 0.15) return null;
     if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.18) rx = ry = (rx + ry) / 2;
     return { k: 'ell', cx, cy, rx, ry, rot: 0, pr };
   }
   return null;
 }
 
+/* The rectangle the points p hug most closely, turned to whichever angle gives the smallest box
+   (straightened if it is nearly level), with how far the ink strays from its outline on average
+   (as a share of its size). */
+function fitRect(p, pr) {
+  let best = null;
+  for (let deg = -45; deg < 45; deg++) {
+    const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const u = p[i] * c + p[i + 1] * s, v = -p[i] * s + p[i + 1] * c;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area) best = { area, a, u0, u1, v0, v1 };
+  }
+  if (Math.abs(best.a) < 7 * Math.PI / 180) {              // nearly level: make it exactly level
+    const b = ptsBox(p, 3);
+    best = { a: 0, u0: b.x0, u1: b.x1, v0: b.y0, v1: b.y1 };
+  }
+  const c = Math.cos(best.a), s = Math.sin(best.a);
+  let hx = (best.u1 - best.u0) / 2, hy = (best.v1 - best.v0) / 2, mu = (best.u0 + best.u1) / 2, mv = (best.v0 + best.v1) / 2;
+  if (hx < 4 || hy < 4) return null;
+  // Put each side through the middle of the ink along it, not its outermost wobble: average the
+  // points near that side, leaving out the corners.
+  const side = [[], [], [], []];
+  for (let i = 0; i < p.length; i += 3) {
+    const u = p[i] * c + p[i + 1] * s - mu, v = -p[i] * s + p[i + 1] * c - mv;
+    if (Math.abs(v) < hy * 0.7) { if (u > hx * 0.6) side[1].push(u); else if (u < -hx * 0.6) side[3].push(u); }
+    if (Math.abs(u) < hx * 0.7) { if (v > hy * 0.6) side[2].push(v); else if (v < -hy * 0.6) side[0].push(v); }
+  }
+  const avg = (q, d) => (q.length ? q.reduce((x, y) => x + y, 0) / q.length : d);
+  const r = avg(side[1], hx), l = avg(side[3], -hx), bt = avg(side[2], hy), tp = avg(side[0], -hy);
+  mu += (r + l) / 2; mv += (bt + tp) / 2; hx = (r - l) / 2; hy = (bt - tp) / 2;
+  if (hx < 4 || hy < 4) return null;
+  let err = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = Math.abs(p[i] * c + p[i + 1] * s - mu), y = Math.abs(-p[i] * s + p[i + 1] * c - mv);
+    err += x <= hx && y <= hy ? Math.min(hx - x, hy - y) : Math.hypot(Math.max(0, x - hx), Math.max(0, y - hy));
+  }
+  err /= (p.length / 3) * ((hx + hy) / 2);
+  return { err, sh: { k: 'rect', cx: mu * c - mv * s, cy: mu * s + mv * c, hx, hy, rot: best.a, pr } };
+}
+
 function shapePts(sh) {
   if (sh.k === 'line') return [r2(sh.ax), r2(sh.ay), sh.pr, r2(sh.bx), r2(sh.by), sh.pr];
+  if (sh.k === 'rect') {
+    // Starts mid-way along the top edge so the join is on a straight side; points just either side
+    // of each corner keep the corners sharp (the ink is drawn as curves through its points).
+    const c = Math.cos(sh.rot), s = Math.sin(sh.rot), hx = sh.hx, hy = sh.hy, d = Math.min(0.6, 0.05 * Math.min(hx, hy));
+    const loc = [[0, -hy], [hx - d, -hy], [hx, -hy], [hx, -hy + d], [hx, hy - d], [hx, hy], [hx - d, hy],
+      [-hx + d, hy], [-hx, hy], [-hx, hy - d], [-hx, -hy + d], [-hx, -hy], [-hx + d, -hy], [0, -hy]];
+    const out = [];
+    for (const [x, y] of loc) out.push(r2(sh.cx + x * c - y * s), r2(sh.cy + x * s + y * c), sh.pr);
+    return out;
+  }
   const out = [], steps = 72, c = Math.cos(sh.rot), s = Math.sin(sh.rot);
   for (let i = 0; i <= steps; i++) {
     const a = (i / steps) * Math.PI * 2, x = sh.rx * Math.cos(a), y = sh.ry * Math.sin(a);
@@ -421,7 +536,7 @@ function shapePts(sh) {
   return out;
 }
 
-/* Returns corrected points for a straight line or circle/ellipse, or null. */
+/* Returns corrected points for a straight line, circle/ellipse or rectangle, or null. */
 function recognize(p) {
   const sh = recognizeShape(p);
   return sh ? shapePts(sh) : null;
@@ -445,8 +560,9 @@ function templateGeom(nb, page) {
   return { lines, dots };
 }
 
+/* Canvases drawn for the screen carry ctx.dark when the page is shown dark; export canvases never do. */
 function drawTemplate(ctx, nb, page) {
-  const paper = PAPERS[nb.paper] || PAPERS.white, g = templateGeom(nb, page);
+  const paper = ctx.dark ? DARK_PAPER : PAPERS[nb.paper] || PAPERS.white, g = templateGeom(nb, page);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = paper.bg; ctx.fillRect(0, 0, nb.w, nb.h);
   ctx.strokeStyle = paper.line; ctx.lineWidth = 0.5; ctx.lineCap = 'butt';
@@ -494,9 +610,10 @@ function drawPiece(ctx, s, j) {
 function drawStroke(ctx, s) {
   const p = s.p, n = p.length / 3;
   if (!n) return;
-  const hl = s.t === 'highlighter';
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
-  if (hl) { ctx.globalAlpha = HL_ALPHA; ctx.globalCompositeOperation = 'multiply'; }
+  const hl = s.t === 'highlighter', col = ctx.dark && !hl ? darkInk(s.c) : s.c;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.fillStyle = col;
+  // Highlighter tints what is under it: darkening on light paper, brightening on a dark page.
+  if (hl) { ctx.globalAlpha = ctx.dark ? 0.55 : HL_ALPHA; ctx.globalCompositeOperation = ctx.dark ? 'screen' : 'multiply'; }
   if (n === 1) {
     ctx.beginPath(); ctx.arc(p[0], p[1], (hl ? s.w : widthAt(s, p[2])) / 2, 0, Math.PI * 2); ctx.fill();
   } else if (hl || uniform(p)) {
@@ -551,6 +668,15 @@ function textLayout(it) {
 
 const itemH = (it) => (it.k === 'text' ? textLayout(it).h : it.h);
 
+/* Width of the widest line of a text box as laid out (the words, not the box). */
+function textWidth(it) {
+  const L = textLayout(it);
+  measureCtx.font = `${it.size}px ${TEXT_FONT}`;
+  let w = 0;
+  for (const ln of L.lines) w = Math.max(w, measureCtx.measureText(ln).width);
+  return w;
+}
+
 /* Maps a point given in the item's unrotated frame onto the page. */
 function itemPt(it, x, y) {
   const h = itemH(it), cx = it.x + it.w / 2, cy = it.y + h / 2;
@@ -593,7 +719,7 @@ function withItemFrame(ctx, it, fn) {
 function drawText(ctx, it) {
   const L = textLayout(it);
   withItemFrame(ctx, it, () => {
-    ctx.font = `${it.size}px ${TEXT_FONT}`; ctx.fillStyle = it.c; ctx.textBaseline = 'alphabetic';
+    ctx.font = `${it.size}px ${TEXT_FONT}`; ctx.fillStyle = ctx.dark ? darkInk(it.c) : it.c; ctx.textBaseline = 'alphabetic';
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     L.lines.forEach((ln, i) => { if (ln) ctx.fillText(ln, it.x + TEXT_PAD, it.y + TEXT_PAD + it.size * (i * TEXT_LH + 1)); });
   });
@@ -797,6 +923,7 @@ class Editor {
     this.host = host;
     this.prefs = host.prefs;
     if (!TOOLS.some((t) => t[0] === this.prefs.tool)) this.prefs.tool = 'pen';   // the old shape pen
+    this.dark = this.wantDark();      // pages shown dark
     this.nb = newNotebook(this.prefs);
     this.pageIndex = 0;
     this.scale = 1; this.tx = 0; this.ty = 0; this.ready = false;
@@ -810,6 +937,7 @@ class Editor {
     this.origin = { x: 0, y: 0, k: 1 };  // where the page really is on screen, measured at pen-down
     this.gestureQueued = false;
     this.penUpAt = 0;
+    this.penNearAt = -1e9;            // when the pencil was last seen hovering over the screen
     this.pdfDocs = new Map();         // vault path -> Promise<pdf.js document>
     this.bgLow = new Map();           // "path#page" -> low-res render (small LRU)
     this.bgThumb = new Map();         // "path#page" -> thumbnail render
@@ -1022,6 +1150,23 @@ class Editor {
     this.fitToolbar();
   }
 
+  /* ---------------- dark pages ---------------- */
+
+  wantDark() { return this.prefs.dark === true; }
+
+  /* Called when the Dark page toggle changes: redraw everything in the new colours. */
+  refreshTheme() {
+    const dark = this.wantDark();
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.dropBases(); this.layout(); this.renderMain(); this.queueLive();
+    if (this.ov) this.buildOverview();
+    if (this.textEd) {
+      const c = this.textEd.item ? this.textEd.item.c : this.prefs.penColor;
+      this.textEd.ta.style.color = dark ? darkInk(c) : c;
+    }
+  }
+
   /* ---------------- full-screen writing ---------------- */
 
   /* The page fills the whole screen, zoomed to its width, and the toolbar folds into a corner
@@ -1166,6 +1311,8 @@ class Editor {
     items.push({ title: 'White paper', checked: nb.paper === 'white', click: () => { nb.paper = 'white'; this.dropBases(); this.layout(); this.changed(); } });
     items.push({ title: 'Cream paper', checked: nb.paper === 'cream', click: () => { nb.paper = 'cream'; this.dropBases(); this.layout(); this.changed(); } });
     items.push('-');
+    items.push({ title: 'Dark page', checked: !!p.dark, click: () => { p.dark = !p.dark; this.host.savePrefs(); this.refreshTheme(); } });
+    items.push('-');
     items.push(toggle('fingerDraw', 'Draw with finger'), toggle('scribbleErase', 'Scribble to erase'), toggle('holdSnap', 'Hold to straighten lines and circles'));
     this.host.menu(items, evt);
   }
@@ -1192,11 +1339,12 @@ class Editor {
   /* ---------------- view transform ---------------- */
 
   layout() {
+    this.root.classList.toggle('is-dark-page', this.dark);
     const cw = this.stage.clientWidth, ch = this.stage.clientHeight;
     if (!cw || !ch) return;
     for (const p of [this.pageEl, ...this.sides]) {
       p.style.width = this.nb.w + 'px'; p.style.height = this.nb.h + 'px';
-      p.style.background = (PAPERS[this.nb.paper] || PAPERS.white).bg;
+      p.style.background = (this.dark ? DARK_PAPER : PAPERS[this.nb.paper] || PAPERS.white).bg;
     }
     this.fitToolbar();
     if (!this.ready) {
@@ -1356,6 +1504,7 @@ class Editor {
   ctxOf(canvas) {
     const ctx = canvas.getContext('2d'), v = this.rv, f = v.k * v.s;
     ctx.setTransform(f, 0, 0, f, v.k * (v.mx + v.tx), v.k * (v.my + v.ty));
+    ctx.dark = this.dark;
     return ctx;
   }
 
@@ -1387,6 +1536,7 @@ class Editor {
     c.width = Math.round(nb.w * b.k); c.height = Math.round(nb.h * b.k);
     const ctx = c.getContext('2d');
     ctx.setTransform(b.k, 0, 0, b.k, 0, 0);
+    ctx.dark = this.dark;
     drawTemplate(ctx, nb, page);
     if (page.bg) {
       const r = b.bg || this.bgCached(this.bgLow, page.bg, 1.5, 6, () => this.baseDirty(page));
@@ -1528,6 +1678,14 @@ class Editor {
       for (const q of c.concat([f.rot])) {
         ctx.beginPath(); ctx.arc(q[0], q[1], 6 * px, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
+      const sides = this.textSides();
+      if (sides) {
+        for (const q of [sides.wl, sides.wr]) {
+          ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(sides.it.rot || 0);
+          ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-3.5 * px, -11 * px, 7 * px, 22 * px, 3.5 * px) : ctx.rect(-3.5 * px, -11 * px, 7 * px, 22 * px);
+          ctx.fill(); ctx.stroke(); ctx.restore();
+        }
+      }
     }
     if (a && a.type === 'lasso') {
       ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 1.4 * px; ctx.setLineDash([5 * px, 4 * px]);
@@ -1601,8 +1759,12 @@ class Editor {
         this.touches.clear(); this.endGesture(true);
       }
       if (this.act && !this.act.touch) return;              // pencil is down: this is a resting palm
-      // A hand landing right after the pencil lifts is a palm, not a scroll.
-      if (!this.touches.size && performance.now() - this.penUpAt < 500) return;
+      // A hand landing just after the pencil lifts, or while the pencil hovers over the screen
+      // (iPads that sense a hovering pencil), is a palm, not a scroll.
+      const now = performance.now();
+      if (!this.touches.size && (now - this.penUpAt < 500 || now - this.penNearAt < 400)) return;
+      // A contact far bigger than a fingertip is the side of a hand.
+      if (Math.max(e.width || 0, e.height || 0) >= 90) return;
       this.touches.set(e.pointerId, { x: e.clientX - this.rect.left, y: e.clientY - this.rect.top });
       if (this.prefs.fingerDraw && this.touches.size === 1 && !this.act) { this.measureOrigin(); this.beginAct(e); return; }
       if (this.act) this.cancelAct();                       // second finger: stop drawing, start pinch
@@ -1632,6 +1794,7 @@ class Editor {
   onMove(e) {
     const a = this.act;
     if (a && a.id === e.pointerId) { this.moveAct(e); return; }
+    if (e.pointerType === 'pen' && !e.buttons) this.pencilNear();
     const t = this.touches.get(e.pointerId);
     if (t && this.gesture) {
       t.x = e.clientX - this.rect.left; t.y = e.clientY - this.rect.top;
@@ -1655,6 +1818,19 @@ class Editor {
       // After a pinch the remaining finger only pans; it never turns the page.
       if (this.touches.size) this.beginGesture(this.gesture.pinched || this.gesture.mode === 'pinch');
       else this.endGesture(false);
+    }
+  }
+
+  /* The pencil is hovering just above the screen, so it is about to write: a one-finger scroll that
+     has only just started is the writing hand coming down. Put the page back where it was. */
+  pencilNear() {
+    const now = performance.now(), g = this.gesture;
+    this.penNearAt = now;
+    if (g && !g.pinched && g.mode !== 'swipe' && now - g.t0 < 1500) {
+      this.endGesture(true);
+      this.touches.clear();
+      this.scale = g.v0.scale; this.tx = g.v0.tx; this.ty = g.v0.ty;
+      this.clampPan(); this.applyTransform();
     }
   }
 
@@ -1730,8 +1906,16 @@ class Editor {
       pinched: !!pinched || two,
       armed: false,
       t0: old ? old.t0 : performance.now(),
+      // One finger right after writing is most likely the writing hand settling: it has to move
+      // further, and for a moment longer, before the page follows.
+      ...this.fingerSlop(two || pinched),
       v0: old ? old.v0 : { scale: this.scale, tx: this.tx, ty: this.ty },   // view before any finger moved it
     };
+  }
+
+  fingerSlop(none) {
+    const now = performance.now(), writing = now - Math.max(this.penUpAt, this.penNearAt) < 3000;
+    return { settle: 0, slop: none || !writing ? 10 : 18 };
   }
 
   moveGesture() {
@@ -1753,14 +1937,23 @@ class Editor {
       this.clampPan(); this.applyTransform();
       return;
     }
-    const dx = c.x - g.cx, dy = c.y - g.cy;
+    let dx = c.x - g.cx, dy = c.y - g.cy;
+    // A palm that lands just before the pencil moves a little as it settles. Holding the page still
+    // for the first moment means it never visibly jumps when the pencil then cancels the scroll.
+    if (g.settle && performance.now() < g.settle) {
+      if (!g.settleTimer) g.settleTimer = setTimeout(() => { if (this.gesture === g) this.moveGesture(); }, g.settle - performance.now() + 5);
+      return;
+    }
     if (g.mode === 'undecided') {
-      if (Math.hypot(dx, dy) < 8) return;
+      if (Math.hypot(dx, dy) < g.slop) return;
       // A sideways drag turns the page, unless the zoomed page can still scroll that way.
       const r = this.panRange();
       const stuck = dx < 0 ? this.tx <= r.x[0] + 0.5 : this.tx >= r.x[1] - 0.5;
       g.mode = Math.abs(dx) > Math.abs(dy) * 1.2 && stuck ? 'swipe' : 'pan';
       if (g.mode === 'swipe') { if (this.turnState) this.finishTurn(); this.showSides(true); }
+      // A scroll follows the finger from here on, so the page doesn't jump by the distance it took
+      // to decide. (A page swipe keeps counting from the start: its distance decides the turn.)
+      if (g.mode === 'pan') { g.cx = c.x; g.cy = c.y; dx = dy = 0; }
     }
     if (g.mode === 'pan') {
       this.tx = g.tx + dx; this.ty = g.ty + dy;
@@ -1804,7 +1997,21 @@ class Editor {
     let tool = p.tool;
     if (e.pointerType === 'pen' && ((e.buttons & 32) || e.button === 5)) tool = 'eraser';   // pencil eraser end / button
     if (tool === 'text') {
-      this.act = { type: 'tap', id, touch, x0: x, y0: y, moved: false, typing: this.wasTyping };
+      const h = this.sel.size ? this.selHandleAt(x, y) : null;
+      const hit = h === null ? this.textHit(x, y) : null;
+      if (h !== null) {
+        this.startTransform(h, x, y, id, touch);              // a handle of the selected box
+      } else if (hit) {
+        // First tap selects the box (frame and handles show); a tap on a box that is already
+        // selected opens it for typing. Either way, dragging moves it.
+        const again = this.sel.size === 1 && this.sel.has(hit);
+        if (!again) this.select(new Set([hit]));
+        this.startTransform(null, x, y, id, touch);
+        this.act.editOnTap = again;
+      } else {
+        this.clearSelection();
+        this.act = { type: 'tap', id, touch, x0: x, y0: y, moved: false, typing: this.wasTyping };
+      }
     } else if (tool === 'eraser') {
       this.clearSelection();
       this.act = { type: 'erase', id, touch, x, y, changed: false };
@@ -1836,7 +2043,9 @@ class Editor {
   startTransform(h, x, y, id, touch) {
     const b = this.selBox, f = this.selFrame();
     const act = { type: 'move', id, touch, x0: x, y0: y };
-    if (h === 'rot') {
+    if (h === 'wl' || h === 'wr') {
+      Object.assign(act, { type: 'width', side: h, it0: [...this.sel][0], pushed: false });
+    } else if (h === 'rot') {
       Object.assign(act, { type: 'rotate', cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 });
       act.a0 = Math.atan2(y - act.cy, x - act.cx);
     } else if (h !== null && h !== undefined) {
@@ -1859,6 +2068,14 @@ class Editor {
       else if (a.type === 'erase') { this.eraseAlong(a.x, a.y, x, y); a.x = x; a.y = y; }
       else if (a.type === 'lasso') a.pts.push(x, y);
       else if (a.type === 'move') this.selM = [1, 0, 0, 1, x - a.x0, y - a.y0];
+      else if (a.type === 'width') {
+        const o = a.it0, c = Math.cos(o.rot || 0), sn = Math.sin(o.rot || 0);
+        const d = (x - a.x0) * c + (y - a.y0) * sn;             // movement along the box's own width
+        const w = r2(clamp(o.w + (a.side === 'wr' ? d : -d), 24, this.nb.w * 1.5));
+        if (!a.pushed) { if (Math.abs(d) < 2 / this.scale) return; this.pushHistory(); a.pushed = true; }
+        // The opposite side stays where it is.
+        this.transformSel(() => Object.assign({}, o, { w, x: a.side === 'wr' ? o.x : r2(o.x + o.w - w) }));
+      }
       else if (a.type === 'scale') {
         const l2 = a.vx * a.vx + a.vy * a.vy;
         const k = Math.max(0.05, ((x - a.fx) * a.vx + (y - a.fy) * a.vy) / (l2 || 1));
@@ -1881,7 +2098,10 @@ class Editor {
       // Still holding after the snap: the pen drags a line's end point, or resizes (and turns) a
       // circle / ellipse around its centre.
       if (sh.k === 'line') { sh.bx = x; sh.by = y; }
-      else {
+      else if (sh.k === 'rect') {
+        const b = a.base, k = Math.max(0.05, Math.hypot(x - b.cx, y - b.cy) / a.d0);
+        sh.hx = b.hx * k; sh.hy = b.hy * k;
+      } else {
         const b = a.base, k = Math.max(0.05, Math.hypot(x - b.cx, y - b.cy) / a.d0);
         sh.rx = b.rx * k; sh.ry = b.ry * k;
         if (b.rx !== b.ry) sh.rot = b.rot + Math.atan2(y - b.cy, x - b.cx) - a.a0;
@@ -1905,7 +2125,7 @@ class Editor {
       const sh = recognizeShape(a.s.p.concat([r2(a.rx), r2(a.ry), r2(a.sp)]));
       if (!sh) return;
       a.shape = sh; a.snapped = shapePts(sh); a.base = Object.assign({}, sh);
-      if (sh.k === 'ell') {
+      if (sh.k === 'ell' || sh.k === 'rect') {
         a.d0 = Math.max(4, Math.hypot(a.rx - sh.cx, a.ry - sh.cy));
         a.a0 = Math.atan2(a.ry - sh.cy, a.rx - sh.cx);
       }
@@ -1918,7 +2138,8 @@ class Editor {
     this.act = null;
     if (!a) return;
     clearTimeout(a.timer);
-    if (a.type === 'move' || a.type === 'scale' || a.type === 'rotate') { this.selM = null; this.placeSelBar(); }
+    if (a.type === 'move' || a.type === 'scale' || a.type === 'rotate' || a.type === 'width') { this.selM = null; this.placeSelBar(); }
+    if (a.type === 'width' && a.pushed) this.changed();
     if (a.type === 'erase' && a.changed) this.changed();
     this.paintLive();
   }
@@ -1962,12 +2183,31 @@ class Editor {
           for (let i = 0; i < s.p.length; i += 3) if (inPolygon(s.p[i], s.p[i + 1], poly)) inside++;
           if (inside / (s.p.length / 3) >= 0.6) set.add(s);
         }
-        for (const it of page.items || []) { const [cx, cy] = itemCenter(it); if (inPolygon(cx, cy, poly)) set.add(it); }
+        for (const it of page.items || []) {
+          const w = it.k === 'text' ? Math.min(it.w, textWidth(it) + 2 * TEXT_PAD) : it.w, h = itemH(it);
+          let inside = 0;
+          for (let gx = 1; gx <= 3; gx++) for (let gy = 1; gy <= 3; gy++) {
+            const [px, py] = itemPt(it, it.x + (w * gx) / 4, it.y + (h * gy) / 4);
+            if (inPolygon(px, py, poly)) inside++;
+          }
+          if (inside >= 5) set.add(it);
+        }
         if (set.size) this.select(set);
       } else {
         const hit = this.objectAt(poly[0], poly[1]);              // a tap selects what is under it
         if (hit) this.select(new Set([hit]));
       }
+    } else if (a.type === 'width') {
+      if (a.pushed) this.changed();
+      this.placeSelBar(); this.queueLive();
+    } else if (a.type === 'move' && a.editOnTap !== undefined && (!this.selM || Math.hypot(this.selM[4], this.selM[5]) < 6 / this.scale)) {
+      // A tap with the text tool (a pencil tap always wobbles a little): nothing moves.
+      this.selM = null;
+      if (a.editOnTap) {
+        const it = [...this.sel][0];
+        this.dropSelection(); this.renderMain(); this.queueLive();
+        if (it) this.openText(it);
+      } else { this.placeSelBar(); this.queueLive(); }
     } else if (a.type === 'move' || a.type === 'scale' || a.type === 'rotate') {
       const M = this.selM;
       this.selM = null;
@@ -2075,10 +2315,21 @@ class Editor {
     return { corners, top, rot: [top[0] + (ux / ul) * d, top[1] + (uy / ul) * d] };
   }
 
-  /* 0-3 for a corner (resize), 'rot' for the rotate handle, or null. */
+  /* A single selected text box also has a handle on its left and right edge: dragging one makes the
+     box narrower or wider, and the text rewraps to fit (the corners still scale the text itself). */
+  textSides() {
+    if (this.sel.size !== 1 || this.selM) return null;
+    const it = [...this.sel][0];
+    if (it.k !== 'text') return null;
+    const pad = 6 / this.scale, cy = it.y + itemH(it) / 2;
+    return { it, wl: itemPt(it, it.x - pad, cy), wr: itemPt(it, it.x + it.w + pad, cy) };
+  }
+
+  /* 0-3 for a corner (resize), 'rot' for the rotate handle, 'wl' / 'wr' for a text box's sides, or null. */
   selHandleAt(x, y) {
     if (!this.selBox) return null;
-    const f = this.selFrame(), r = 18 / this.scale;
+    const f = this.selFrame(), r = 18 / this.scale, sides = this.textSides();
+    if (sides) for (const h of ['wl', 'wr']) if (Math.hypot(x - sides[h][0], y - sides[h][1]) < r) return h;
     if (Math.hypot(x - f.rot[0], y - f.rot[1]) < r) return 'rot';
     for (let i = 0; i < 4; i++) if (Math.hypot(x - f.corners[i][0], y - f.corners[i][1]) < r) return i;
     return null;
@@ -2119,7 +2370,7 @@ class Editor {
 
   placeSelBar() {
     const bar = this.selBar, b = this.selBox;
-    const busy = this.act && (this.act.type === 'move' || this.act.type === 'scale' || this.act.type === 'rotate');
+    const busy = this.act && (this.act.type === 'move' || this.act.type === 'scale' || this.act.type === 'rotate' || this.act.type === 'width');
     if (!b || !this.sel.size || busy) { bar.style.display = 'none'; return; }
     bar.style.display = 'flex';
     const one = this.sel.size === 1 ? [...this.sel][0] : null;
@@ -2134,7 +2385,11 @@ class Editor {
   }
 
   copySel() {
-    this.host.setClipboard(this.selObjects().map((s) => Object.assign({}, s, s.p ? { p: s.p.slice() } : {})));
+    this.host.setClipboard(this.selObjects().map((s) => {
+      if (s.p) return Object.assign({}, s, { p: s.p.slice() });
+      const data = s.k === 'img' && s.src.startsWith(PIC) && this.nb.pics && this.nb.pics[s.src.slice(PIC.length)];
+      return data ? Object.assign({}, s, { data }) : Object.assign({}, s);
+    }));
     this.refreshState();
   }
 
@@ -2163,7 +2418,11 @@ class Editor {
     if (!objs.length) return;
     this.closeText();
     const copies = objs.map((s) => {
-      if (!s.p) return Object.assign({}, s, { x: r2(s.x + dx), y: r2(s.y + dy) });
+      if (!s.p) {
+        const { data, ...it } = s;               // a copied picture brings its data along
+        if (data) (this.nb.pics || (this.nb.pics = {}))[it.src.slice(PIC.length)] = data;
+        return Object.assign(it, { x: r2(s.x + dx), y: r2(s.y + dy) });
+      }
       const q = s.p.slice();
       for (let i = 0; i < q.length; i += 3) { q[i] = r2(q[i] + dx); q[i + 1] = r2(q[i + 1] + dy); }
       return Object.assign({}, s, { p: q });
@@ -2691,6 +2950,7 @@ class Editor {
     c.width = Math.round(nb.w * k); c.height = Math.round(nb.h * k);
     const ctx = c.getContext('2d');
     ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.dark = this.dark;
     drawTemplate(ctx, nb, page);
     if (page.bg) {
       const r = this.bgCached(this.bgThumb, page.bg, k, 400, () => { if (c.isConnected) this.drawThumb(c, page); });
@@ -2718,11 +2978,15 @@ class Editor {
   inTextEditor(t) { return !!this.textEd && this.textEd.ta === t; }
 
   /* Text tool tap: edit the text box under the pencil, or start a new one there. */
-  textAt(x, y) {
+  textHit(x, y) {
     const items = this.page.items || [];
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i].k === 'text' && itemHit(items[i], x, y, 4 / this.scale)) { this.openText(items[i]); return; }
-    }
+    for (let i = items.length - 1; i >= 0; i--) if (items[i].k === 'text' && itemHit(items[i], x, y, 4 / this.scale)) return items[i];
+    return null;
+  }
+
+  textAt(x, y) {
+    const hit = this.textHit(x, y);
+    if (hit) { this.openText(hit); return; }
     const p = this.prefs, size = p.textSize, nb = this.nb, x0 = clamp(x, 4, nb.w - 64);
     this.openText({ k: 'text', x: r2(x0 - TEXT_PAD), y: r2(y - size * 0.8 - TEXT_PAD), w: r2(clamp(nb.w - x0 - 16, 60, 320)), size, c: p.penColor, text: '', rot: 0 });
   }
@@ -2758,7 +3022,7 @@ class Editor {
     ta.style.width = it.w * s + 'px';
     ta.style.fontSize = it.size * s + 'px';
     ta.style.padding = TEXT_PAD * s + 'px';
-    ta.style.color = it.c;
+    ta.style.color = this.dark ? darkInk(it.c) : it.c;
     ta.style.transform = it.rot ? `rotate(${it.rot}rad)` : '';
     ta.style.height = '0px';
     ta.style.height = Math.max(ta.scrollHeight, (2 * TEXT_PAD + it.size * TEXT_LH) * s) + 'px';
@@ -2783,6 +3047,7 @@ class Editor {
     if (silent) return;
     const page = t.page, items = page.items || [], i = items.indexOf(t.orig);
     const next = text ? Object.assign({}, t.item, { text }) : null;
+    if (next && i < 0) next.w = Math.min(next.w, r2(textWidth(next) + 2 * TEXT_PAD + 2));   // a new box hugs its words
     const same = i >= 0 && next && next.text === t.orig.text && next.c === t.orig.c && next.size === t.orig.size;
     if (!same && (i >= 0 || next)) {
       this.pushHistory(page);
@@ -2802,8 +3067,13 @@ class Editor {
     if (!e) {
       e = { img: null, failed: false, url: null, waiters: new Set() };
       this.imgs.set(src, e);
-      Promise.resolve().then(() => this.host.readFile(src)).then((buf) => new Promise((res, rej) => {
-        e.url = URL.createObjectURL(new Blob([buf], { type: MIME[src.split('.').pop().toLowerCase()] || '' }));
+      const inside = src.startsWith(PIC);
+      Promise.resolve().then(() => (inside ? null : this.host.readFile(src))).then((buf) => new Promise((res, rej) => {
+        if (inside) {
+          const data = this.nb.pics && this.nb.pics[src.slice(PIC.length)];
+          if (!data) throw new Error('picture not found in this notebook');
+          e.url = data;
+        } else e.url = URL.createObjectURL(new Blob([buf], { type: MIME[src.split('.').pop().toLowerCase()] || '' }));
         const im = new Image();
         im.onload = () => res(im);
         im.onerror = () => rej(new Error('cannot read ' + src));
@@ -2811,7 +3081,7 @@ class Editor {
       })).then((im) => { e.img = im; }, (err) => {
         console.error(err);
         e.failed = true;
-        if (!this.imgWarned) { this.imgWarned = true; this.host.notice('Picture missing: ' + src); }
+        if (!this.imgWarned) { this.imgWarned = true; this.host.notice('Picture missing' + (inside ? '' : ': ' + src)); }
       }).then(() => {
         const w = [...e.waiters];
         e.waiters.clear();
@@ -2838,17 +3108,25 @@ class Editor {
     inp.click();
   }
 
+  /* A picture from the vault is copied into the notebook too, so the notebook never depends on it. */
   async pickVaultImage() {
     const src = await this.host.pickImage();
-    if (src) this.insertImage(src);
+    if (!src) return;
+    try {
+      const name = src.split('/').pop(), type = MIME[name.split('.').pop().toLowerCase()] || '';
+      await this.insertImageFile(new File([await this.host.readFile(src)], name, { type }));
+    } catch (e) { console.error(e); this.host.notice('Could not insert the picture: ' + e.message); }
   }
 
-  /* Photos are shrunk to at most MAX_PIC pixels across before they are saved into the vault. */
+  /* Photos are shrunk to at most MAX_PIC pixels across, then stored inside the notebook: no file is
+     added to the vault. */
   async insertImageFile(file) {
     try {
       const pic = await shrinkImage(file);
-      const src = await this.host.storeFile(pic.name, pic.buffer);
-      await this.insertImage(src, pic.w, pic.h);
+      const data = await dataUrl(new Blob([pic.buffer], { type: pic.type }));
+      const id = picId(data);
+      (this.nb.pics || (this.nb.pics = {}))[id] = data;
+      await this.insertImage(PIC + id, pic.w, pic.h);
     } catch (e) { console.error(e); this.host.notice('Could not insert the picture: ' + e.message); }
   }
 
@@ -2946,17 +3224,26 @@ async function shrinkImage(file) {
     const k = Math.min(1, MAX_PIC / Math.max(W, H)), type = file.type || '';
     const small = { 'image/png': 1.5e6, 'image/jpeg': 1e6, 'image/gif': 1e6 }[type];
     if (k === 1 && small && file.size < small) {
-      return { name: base + '.' + ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' })[type], buffer: await file.arrayBuffer(), w: W, h: H };
+      return { name: base + '.' + ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' })[type], type, buffer: await file.arrayBuffer(), w: W, h: H };
     }
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(im, 0, 0, c.width, c.height);
-    const blob = await canvasJpeg(c, 0.85), out = { name: base + '.jpg', buffer: await blob.arrayBuffer(), w: c.width, h: c.height };
+    const blob = await canvasJpeg(c, 0.85), out = { name: base + '.jpg', type: 'image/jpeg', buffer: await blob.arrayBuffer(), w: c.width, h: c.height };
     c.width = 0;
     return out;
   } finally { URL.revokeObjectURL(url); }
+}
+
+function dataUrl(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(new Error('could not read the picture'));
+    r.readAsDataURL(blob);
+  });
 }
 
 /* A decoded picture as JPEG bytes for the PDF (transparent parts become white). */
