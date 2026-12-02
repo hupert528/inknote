@@ -1009,6 +1009,7 @@ class Editor {
   }
 
   destroy() {
+    this.stopGlide();
     this.ro.disconnect();
     document.removeEventListener('visibilitychange', this.onHide);
     document.removeEventListener('touchstart', this.guard, true);
@@ -1472,6 +1473,31 @@ class Editor {
     this.clampPan(); this.applyTransform();
   }
 
+  /* Momentum: the page keeps moving at the finger's speed and slows down smoothly, the way scrolling
+     does everywhere else on iPad. It stops at the page edges, and any new touch or pencil stops it. */
+  glide(vx, vy) {
+    this.stopGlide();
+    if (Math.hypot(vx, vy) < 0.25) return;
+    let last = performance.now();
+    const step = (t) => {
+      const dt = Math.min(32, t - last), decay = Math.exp(-dt / 325);
+      last = t;
+      const x0 = this.tx + vx * dt, y0 = this.ty + vy * dt;
+      this.tx = x0; this.ty = y0; this.clampPan();
+      if (this.tx !== x0) vx = 0;
+      if (this.ty !== y0) vy = 0;
+      vx *= decay; vy *= decay;
+      this.applyTransform();
+      this.glideRaf = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    this.glideRaf = requestAnimationFrame(step);
+  }
+
+  stopGlide() {
+    if (this.glideRaf) cancelAnimationFrame(this.glideRaf);
+    this.glideRaf = 0;
+  }
+
   /* Redraw sharply once panning / zooming pauses. */
   renderSoon() {
     clearTimeout(this.resTimer);
@@ -1702,8 +1728,9 @@ class Editor {
      curve plus a final piece to the raw pen position), clearing only the area it covers. */
   paintLiveStroke(a) {
     const s = a.s, ctx = this.ctxOf(this.live);
-    const p = a.snapped || (a.rx === s.p[s.p.length - 3] && a.ry === s.p[s.p.length - 2]
+    let p = a.snapped || (a.rx === s.p[s.p.length - 3] && a.ry === s.p[s.p.length - 2]
       ? s.p : s.p.concat([r2(a.rx), r2(a.ry), r2(a.sp)]));
+    if (a.pred && !a.snapped) p = p.concat(a.pred);
     const tmp = { t: s.t, c: s.c, w: s.w, p };
     if (a.box) {
       const b = a.box;
@@ -1722,6 +1749,7 @@ class Editor {
      model's tx/ty, so any outside offset — scrolled containers, sidebars, a running animation,
      Obsidian's own zoom — can't make ink land away from the pencil tip. */
   measureOrigin() {
+    this.stopGlide();
     if (this.turnState) this.finishTurn();               // pencil down mid-turn: land on the new page now
     if (this.viewEl.getAnimations) for (const an of this.viewEl.getAnimations()) an.finish();
     const v = this.rv;
@@ -1743,6 +1771,7 @@ class Editor {
 
   onDown(e) {
     if (this.selBar.contains(e.target) || this.inTextEditor(e.target)) return;
+    this.stopGlide();
     this.rect = this.stage.getBoundingClientRect();
     // Pencil or mouse down elsewhere finishes typing; fingers just scroll and zoom around it.
     this.wasTyping = !!this.textEd && e.pointerType !== 'touch';
@@ -1826,6 +1855,7 @@ class Editor {
   pencilNear() {
     const now = performance.now(), g = this.gesture;
     this.penNearAt = now;
+    this.stopGlide();
     if (g && !g.pinched && g.mode !== 'swipe' && now - g.t0 < 1500) {
       this.endGesture(true);
       this.touches.clear();
@@ -1843,6 +1873,7 @@ class Editor {
 
   onWheel(e) {
     e.preventDefault();
+    this.stopGlide();
     const r = this.stage.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) {
       this.zoomAt(e.clientX - r.left, e.clientY - r.top, this.scale * Math.exp(-e.deltaY * 0.01));
@@ -1958,6 +1989,14 @@ class Editor {
     if (g.mode === 'pan') {
       this.tx = g.tx + dx; this.ty = g.ty + dy;
       this.clampPan(); this.applyTransform();
+      // Finger speed (px per ms, smoothed) so the page can keep gliding after the finger lifts.
+      const now = performance.now();
+      if (g.pt) {
+        const dt = Math.max(1, now - g.pt);
+        g.pvx = 0.5 * (g.pvx || 0) + 0.5 * ((c.x - g.px) / dt);
+        g.pvy = 0.5 * (g.pvy || 0) + 0.5 * ((c.y - g.py) / dt);
+      }
+      g.px = c.x; g.py = c.y; g.pt = now;
     } else {
       const last = this.pageIndex === this.nb.pages.length - 1;
       const now = performance.now();
@@ -1976,6 +2015,8 @@ class Editor {
     const g = this.gesture;
     this.gesture = null;
     this.hint.style.opacity = '0';
+    // A one-finger scroll that was still moving when the finger lifted keeps gliding.
+    if (g && !cancel && g.mode === 'pan' && !g.pinched && g.pt && performance.now() - g.pt < 80) this.glide(g.pvx || 0, g.pvy || 0);
     if (!g || g.mode !== 'swipe') return;
     const dx = cancel ? 0 : g.swipe, last = this.pageIndex === this.nb.pages.length - 1, v = g.vx || 0;
     // A long drag or a quick flick turns the page.
@@ -2062,6 +2103,14 @@ class Editor {
       const co = e.getCoalescedEvents ? e.getCoalescedEvents() : null;   // full-rate pencil samples
       const list = co && co.length ? co : [e];
       for (const ev of list) { const [x, y] = this.toPage(ev); this.addPoint(a, x, y, this.pressure(ev)); }
+      // Where iPadOS expects the pencil to be next: drawn at the tip so the ink keeps up with the
+      // pencil, then replaced by the real points as they arrive (it is never saved).
+      a.pred = null;
+      const pr = !a.shape && e.getPredictedEvents ? e.getPredictedEvents() : null;
+      if (pr && pr.length) {
+        const [px, py] = this.toPage(pr[pr.length - 1]);
+        if (Math.hypot(px - a.rx, py - a.ry) < 24 / this.scale) a.pred = [r2(px), r2(py), r2(a.sp)];
+      }
     } else {
       const [x, y] = this.toPage(e);
       if (a.type === 'tap') { if (Math.hypot(x - a.x0, y - a.y0) > 8 / this.scale) a.moved = true; }
@@ -2502,6 +2551,7 @@ class Editor {
 
   /* dir (+1 / -1) slides the neighbouring page in; without it the page just changes. */
   goTo(i, dir) {
+    this.stopGlide();
     if (i < 0 || i >= this.nb.pages.length || this.act) return;
     if (this.turnState) this.finishTurn();
     if (dir && i === this.pageIndex + dir) { this.turn(dir, 0); return; }
