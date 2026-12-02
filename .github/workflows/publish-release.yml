@@ -1,0 +1,44 @@
+# Publishes a release of the version in manifest.json, with main.js, manifest.json and styles.css
+# already attached the moment it appears. (Obsidian scans a release within seconds of it being
+# published, so the files must never be added afterwards.)
+#
+# To release: raise "version" in manifest.json and add it to versions.json, merge into main, then
+# open Actions → "Publish release" → Run workflow. Nothing to type.
+name: Publish release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read and check the version
+        run: |
+          node --check main.js
+          node -e "
+            const m = require('./manifest.json'), v = require('./versions.json');
+            if (m.id !== 'inknote') throw new Error('manifest.json is not the Inknote manifest');
+            if (!v[m.version]) throw new Error('versions.json has no entry for ' + m.version + ': add it first');
+          "
+          echo "VERSION=$(node -p "require('./manifest.json').version")" >> "$GITHUB_ENV"
+
+      - name: Stop if this version is already released
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::$VERSION has already been released. Raise the version in manifest.json and versions.json, merge, and run this again."
+            exit 1
+          fi
+
+      # gh uploads the files to a hidden draft and only then publishes it, so the release is never
+      # visible without them.
+      - name: Publish the release with its files
+        run: gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "Inknote $VERSION" --generate-notes --latest
