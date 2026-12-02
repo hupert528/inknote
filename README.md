@@ -18,8 +18,9 @@ settings and last-read pages are carried over the first time Inknote starts.
   offline. They sync with whatever you use for the rest of your vault.
 - **Lightweight.** The whole plugin is about 160 KB with no dependencies. Ink is stored compactly:
   a full page of handwriting is usually a few KB.
-- **Smooth.** Pages slide like paper, zooming and scrolling stay sharp without blank patches, and
-  palm rejection keeps a resting hand from making marks.
+- **Smooth.** Pages slide like paper, a flicked page glides to a stop like any iPad app, zooming
+  and scrolling stay sharp, ink keeps up with the pencil tip, and palm rejection keeps a resting
+  hand from making marks.
 
 ## Writing
 
