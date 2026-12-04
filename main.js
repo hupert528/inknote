@@ -601,12 +601,6 @@ function piece(p, j) {
   return PC;
 }
 
-function drawPiece(ctx, s, j) {
-  const c = piece(s.p, j);
-  ctx.lineWidth = widthAt(s, c[6]);
-  ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.quadraticCurveTo(c[2], c[3], c[4], c[5]); ctx.stroke();
-}
-
 function drawStroke(ctx, s) {
   const p = s.p, n = p.length / 3;
   if (!n) return;
@@ -626,7 +620,20 @@ function drawStroke(ctx, s) {
     }
     ctx.stroke();
   } else {
-    for (let j = 0; j < n; j++) drawPiece(ctx, s, j);
+    // Pressure changes the width along the stroke. Pieces whose widths are within about 5% of each
+    // other are drawn as one path, so a stroke takes a few drawing calls instead of one per point
+    // (the steps are far too small to see).
+    let bucket = null;
+    for (let j = 0; j < n; j++) {
+      const c = piece(p, j), w = widthAt(s, c[6]), k = Math.round(Math.log(w) * 20);
+      if (k !== bucket) {
+        if (bucket !== null) ctx.stroke();
+        bucket = k; ctx.lineWidth = w;
+        ctx.beginPath(); ctx.moveTo(c[0], c[1]);
+      }
+      ctx.quadraticCurveTo(c[2], c[3], c[4], c[5]);
+    }
+    ctx.stroke();
   }
   if (hl) { ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
 }
@@ -1501,7 +1508,7 @@ class Editor {
   /* Redraw sharply once panning / zooming pauses. */
   renderSoon() {
     clearTimeout(this.resTimer);
-    this.resTimer = setTimeout(() => { if (this.act) this.renderSoon(); else this.render(); }, 90);
+    this.resTimer = setTimeout(() => { if (this.act || this.gesture || this.glideRaf) this.renderSoon(); else this.render(); }, 90);
   }
 
   /* Sizes the canvases to the visible area (plus a margin so a short pan shows ink straight away)
@@ -1599,12 +1606,12 @@ class Editor {
 
   scheduleBases() {
     clearTimeout(this.baseTimer);
-    this.baseTimer = setTimeout(() => this.updateBases(), 250);
+    this.baseTimer = setTimeout(() => this.updateBases(), 600);
   }
 
   /* Keeps snapshots of this page and its neighbours (drawn while idle), and only those. */
   updateBases() {
-    if (this.act || this.gesture || this.turnState) { this.scheduleBases(); return; }
+    if (this.act || this.gesture || this.turnState || this.glideRaf) { this.scheduleBases(); return; }
     const pages = this.nb.pages, i = this.pageIndex, keep = new Set([pages[i - 1], pages[i], pages[i + 1]]);
     for (const [p, b] of this.bases) if (!keep.has(p)) { this.freeBase(b); this.bases.delete(p); }
     this.showBase();
@@ -2214,7 +2221,7 @@ class Editor {
       this.pushHistory();
       page.strokes.push(a.s);
       drawStroke(this.ctxOf(this.main), a.s);
-      this.clearLive(); this.changed();
+      this.clearLive(); this.changed(a.s);
       return;
     }
     if (a.type === 'tap') {
@@ -2541,9 +2548,17 @@ class Editor {
     if (this.ov) this.buildOverview();
   }
 
-  changed() {
+  /* added: a stroke that was just written. It goes straight onto the page's snapshot too (ink is the
+     top layer, so drawing it on top is exactly what a full redraw would give); anything else, like
+     erasing or moving, redraws the snapshot a moment later. */
+  changed(added) {
     this.host.changed();
-    this.baseDirty(this.page);
+    const b = added && this.bases.get(this.page);
+    if (b && !b.dirty && b.c.width) {
+      const ctx = b.c.getContext('2d');
+      ctx.setTransform(b.k, 0, 0, b.k, 0, 0); ctx.dark = this.dark;
+      drawStroke(ctx, added);
+    } else this.baseDirty(this.page);
     this.refreshState();
   }
 
