@@ -540,7 +540,11 @@
   visibility: hidden;
 }
 
-.inknote-view {
+/* The page, its neighbours and the drawing layers move and zoom with every finger movement: keeping
+   each on its own GPU layer means moving them never repaints the page. */
+.inknote-view,
+.inknote-page,
+.inknote-layer {
   will-change: transform;
 }
 
