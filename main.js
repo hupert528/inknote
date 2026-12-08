@@ -46,6 +46,10 @@ const PEN_SIZES = [1.1, 1.8, 3];
 const HL_SIZES = [8, 13, 20];
 const ERASER_SIZES = [8, 16, 30];
 const TEXT_SIZES = [12, 16, 24];
+// What the size slider covers for each tool (page units; text in points). It moves in ratios, so the
+// thin end, where small steps matter, gets as much of the slider as the thick end.
+const SIZE_RANGE = { penSize: [0.4, 8], hlSize: [4, 32], eraserSize: [4, 60], textSize: [8, 60] };
+const UI_COLORS = ['', '#6d5ae6', '#2563eb', '#0891b2', '#16a34a', '#ea580c', '#db2777', '#475569'];
 const MAX_CANVAS_PX = 8e6;
 const BASE_PX = 3e6;                        // whole-page snapshots (current and neighbouring pages)
 const PAGE_GAP = 28;                        // space between pages while turning
@@ -64,6 +68,31 @@ const DEFAULT_PREFS = {
   template: 'squared', spacing: 5 * MM, paper: 'white', landscape: false,
   dark: false,                              // show pages dark with light ink
 };
+
+/* Black or white, whichever reads better on the colour c. */
+function onColor(c) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(c || '');
+  if (!m) return '#fff';
+  const n = parseInt(m[1], 16), lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum > 165 ? '#111' : '#fff';
+}
+
+/* Calls fn when target is tapped — by a finger, the pencil or a mouse (on the lift, if it didn't move
+   much) — or clicked from the keyboard. A tap can't run fn twice: the click that follows it is skipped. */
+function onTap(target, fn) {
+  let down = null, last = -1e9;
+  target.addEventListener('pointerdown', (e) => { if (!e.button) down = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  target.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = null;
+    if (!d || d.id !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14) return;
+    last = performance.now();
+    e.preventDefault();
+    fn(e);
+  });
+  target.addEventListener('pointercancel', () => { down = null; });
+  target.addEventListener('click', (e) => { e.preventDefault(); if (performance.now() - last > 800) fn(e); });
+}
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -1033,9 +1062,10 @@ class Editor {
     this.focusMode = false;           // full-screen writing on
     this.focusOpen = false;           // ...with the toolbar unfolded
     this.fab = el('button', 'inknote-fab', this.root);
-    this.fab.addEventListener('click', (e) => { e.preventDefault(); this.setFocusOpen(!this.focusOpen); });
+    onTap(this.fab, () => this.setFocusOpen(!this.focusOpen));
     this.buildToolbar();
     this.buildSelBar();
+    this.applyUiColor();
 
     const st = this.stage;
     st.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -1116,7 +1146,7 @@ class Editor {
     b.setAttribute('aria-label', label);
     b.title = label;
     this.host.setIcon(b, icon);
-    b.addEventListener('click', (e) => { e.preventDefault(); fn(e); });
+    onTap(b, fn);
     return b;
   }
 
@@ -1141,14 +1171,14 @@ class Editor {
     this.prevBtn = this.btn(g3, 'chevron-left', 'Previous page', () => this.goTo(this.pageIndex - 1, -1));
     this.pageLabel = el('button', 'inknote-pagelabel', g3);
     this.pageLabel.title = 'All pages';
-    this.pageLabel.addEventListener('click', () => this.openOverview());
+    onTap(this.pageLabel, () => this.openOverview());
     this.nextBtn = this.btn(g3, 'chevron-right', 'Next page', () => this.goTo(this.pageIndex + 1, 1));
     this.markBtn = this.btn(g3, 'bookmark', 'Bookmark this page', () => this.toggleMark(this.page));
     this.btn(g3, 'plus', 'Add page', () => this.addPage());
     this.btn(g3, 'layout-dashboard|layout-grid', 'All pages', () => this.openOverview());
     const g4 = el('div', 'inknote-group', right);
     this.focusBtn = this.btn(g4, 'maximize-2|maximize|expand', 'Full screen writing', () => this.setFocus(!this.focusMode));
-    this.btn(g4, 'settings|settings-2', 'Settings: page style and pencil options', (e) => this.settingsMenu(e));
+    this.gearBtn = this.btn(g4, 'settings|settings-2', 'Settings: page style and pencil options', (e) => this.settingsMenu(e));
     this.btn(g4, 'more-horizontal|more-vertical', 'More', (e) => this.moreMenu(e));
     this.refreshToolbar();
   }
@@ -1163,6 +1193,9 @@ class Editor {
     grip.setAttribute('aria-label', 'Move the tools');
     grip.title = 'Drag to move the tools';
     this.host.setIcon(grip, 'grip-vertical|grip');
+    // Shown only while the tools are folded up: the tool in hand, which opens them again.
+    this.miniBtn = el('button', 'inknote-btn inknote-dockmini', d);
+    onTap(this.miniBtn, () => this.setDockMin(false));
     const g0 = el('div', 'inknote-group', d);
     this.undoBtn = this.btn(g0, 'undo-2|undo', 'Undo', () => this.undo());
     this.redoBtn = this.btn(g0, 'redo-2|redo', 'Redo', () => this.redo());
@@ -1171,6 +1204,8 @@ class Editor {
     for (const [tool, icon, label] of TOOLS) this.toolBtns[tool] = this.btn(g1, icon, label, () => this.setTool(tool));
     this.palette = el('div', 'inknote-group inknote-palette', d);
     this.sizes = el('div', 'inknote-group inknote-sizes', d);
+    const g9 = el('div', 'inknote-group inknote-dockend', d);
+    this.btn(g9, 'chevrons-left|chevron-left', 'Fold up the tools', () => this.setDockMin(true));
     grip.addEventListener('pointerdown', (e) => this.dockDown(e));
     grip.addEventListener('pointermove', (e) => this.dockMove(e));
     grip.addEventListener('pointerup', (e) => this.dockUp(e));
@@ -1245,7 +1280,7 @@ class Editor {
 
     // One swatch showing the current colour; tapping it opens a small popup with the rest.
     this.palette.textContent = '';
-    this.closeColors();
+    this.closePops();
     if (tool === 'eraser') {
       // Precise rubs out only the ink under the circle; Stroke removes every stroke it touches.
       for (const [mode, label] of [['precise', 'Precise'], ['stroke', 'Stroke']]) {
@@ -1253,7 +1288,7 @@ class Editor {
         b.setAttribute('aria-pressed', String(p.eraserMode === mode));
         b.textContent = label;
         b.setAttribute('aria-label', mode === 'precise' ? 'Erase only what is under the circle' : 'Erase whole strokes');
-        b.addEventListener('click', (e) => { e.preventDefault(); p.eraserMode = mode; this.host.savePrefs(); this.refreshToolbar(); });
+        onTap(b, () => { p.eraserMode = mode; this.host.savePrefs(); this.refreshToolbar(); });
       }
     } else {
       const hl = tool === 'highlighter', cur = hl ? p.hlColor : p.penColor;
@@ -1261,33 +1296,192 @@ class Editor {
       b.classList.add('is-current');
     }
 
+    // One size button showing the size in hand; tapping it opens a slider.
     this.sizes.textContent = '';
-    const key = { highlighter: 'hlSize', eraser: 'eraserSize', lasso: null, text: 'textSize' }[tool];
-    if (key !== null) {
-      const k = key || 'penSize';
-      const list = { hlSize: HL_SIZES, eraserSize: ERASER_SIZES, textSize: TEXT_SIZES, penSize: PEN_SIZES }[k];
-      list.forEach((v, i) => {
-        const b = el('button', 'inknote-btn inknote-size' + (p[k] === v ? ' is-active' : ''), this.sizes);
-        b.setAttribute('aria-pressed', String(p[k] === v));
-        if (k === 'textSize') {
-          b.setAttribute('aria-label', ['Small text', 'Medium text', 'Large text'][i]);
-          const d = el('div', 'inknote-aa', b);
-          d.textContent = 'A'; d.style.fontSize = 11 + i * 4 + 'px';
-        } else {
-          b.setAttribute('aria-label', ['Thin', 'Medium', 'Thick'][i]);
-          const d = el('div', 'inknote-dot', b);
-          d.style.width = d.style.height = 5 + i * 5 + 'px';
-        }
-        b.addEventListener('click', () => {
-          p[k] = v; this.host.savePrefs(); this.refreshToolbar();
-          if (k === 'textSize') this.restyleText({ size: v });
-        });
-      });
+    this.sizeBtn = null;
+    if (this.sizeKey()) {
+      const b = this.sizeBtn = el('button', 'inknote-btn inknote-size', this.sizes);
+      el('div', this.sizeKey() === 'textSize' ? 'inknote-aa' : 'inknote-dot', b);
+      onTap(b, () => (this.sizePop ? this.closeSize() : this.openSize(b)));
+      this.refreshSizeBtn();
     }
+    this.refreshMini();
     this.refreshState();
     this.refreshFab();
     this.fitToolbar();
     this.placeDock();
+  }
+
+  /* Which setting the size slider changes for the tool in hand (null: the lasso has no size). */
+  sizeKey() {
+    return { pen: 'penSize', highlighter: 'hlSize', eraser: 'eraserSize', text: 'textSize' }[this.prefs.tool] || null;
+  }
+
+  /* Where size v sits along the slider, 0 to 1. */
+  sizeAt(k, v) { const [lo, hi] = SIZE_RANGE[k]; return clamp(Math.log(v / lo) / Math.log(hi / lo), 0, 1); }
+
+  /* The size button draws the size: a dot that grows with the line, or a bigger "A" for text. */
+  refreshSizeBtn() {
+    const b = this.sizeBtn, k = this.sizeKey();
+    if (!b || !k) return;
+    const v = this.prefs[k], t = this.sizeAt(k, v), d = b.firstChild;
+    if (k === 'textSize') { d.textContent = 'A'; d.style.fontSize = Math.round(10 + 12 * t) + 'px'; }
+    else d.style.width = d.style.height = Math.round(3 + 17 * t) + 'px';
+    const label = (k === 'textSize' ? 'Text size ' : 'Size ') + v + (k === 'textSize' ? ' pt' : '');
+    b.setAttribute('aria-label', label); b.title = label;
+  }
+
+  /* The size slider: drag along it (or tap anywhere on it); arrow keys work too. */
+  openSize(anchor) {
+    this.closePops();
+    const p = this.prefs, k = this.sizeKey(), [lo, hi] = SIZE_RANGE[k];
+    const pop = this.sizePop = el('div', 'inknote-sizepop', this.root);
+    const track = el('div', 'inknote-slider', pop), fill = el('div', 'inknote-sliderfill', track), thumb = el('div', 'inknote-sliderthumb', track);
+    const val = el('div', 'inknote-sizeval', pop);
+    track.tabIndex = 0;
+    track.setAttribute('role', 'slider');
+    track.setAttribute('aria-label', k === 'textSize' ? 'Text size' : 'Size');
+    track.setAttribute('aria-valuemin', String(lo)); track.setAttribute('aria-valuemax', String(hi));
+    const show = () => {
+      const v = p[k], t = this.sizeAt(k, v);
+      fill.style.width = t * 100 + '%'; thumb.style.left = t * 100 + '%';
+      val.textContent = k === 'textSize' ? v + ' pt' : String(v);
+      track.setAttribute('aria-valuenow', String(v));
+      this.refreshSizeBtn();
+    };
+    const setT = (t) => {
+      const raw = lo * Math.pow(hi / lo, clamp(t, 0, 1));
+      const v = k === 'penSize' ? Math.round(raw * 10) / 10 : Math.round(raw);
+      if (v === p[k]) return;
+      p[k] = v; show();
+      if (k === 'textSize') this.restyleText({ size: v });
+    };
+    const fromX = (e) => { const r = track.getBoundingClientRect(); setT((e.clientX - r.left) / Math.max(1, r.width)); };
+    let drag = null;
+    track.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      drag = e.pointerId;
+      try { track.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+      fromX(e);
+    });
+    track.addEventListener('pointermove', (e) => { if (drag === e.pointerId) fromX(e); });
+    const end = (e) => { if (drag === e.pointerId) { drag = null; this.host.savePrefs(); } };
+    track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
+    track.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation();
+      setT(this.sizeAt(k, p[k]) + d * 0.04); this.host.savePrefs();
+    });
+    show();
+    this.placePop(pop, anchor);
+  }
+
+  closeSize() {
+    if (!this.sizePop) return;
+    document.removeEventListener('pointerdown', this.sizePop.offHandler, true);
+    this.sizePop.remove(); this.sizePop = null;
+    this.host.savePrefs();
+  }
+
+  /* Closes any popup of the floating tools (colours, size, toolbar colour). */
+  closePops() { this.closeColors(); this.closeSize(); this.closeUiColors(); }
+
+  /* Puts a popup next to the floating tools: beside a column (on the side with more room), else
+     below the row, or above it when the row is low on the screen. Tapping anywhere else closes it. */
+  placePop(pop, anchor) {
+    const r = anchor.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
+    const d = this.dock.contains(anchor) ? this.dock.getBoundingClientRect() : r;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left, top;
+    if (this.dock.contains(anchor) && this.dock.classList.contains('is-vertical')) {
+      left = d.left - rr.left > rr.right - d.right ? d.left - rr.left - pw - 8 : d.right - rr.left + 8;
+      top = r.top - rr.top - 8;
+    } else {
+      left = r.left - rr.left - 8;
+      top = d.bottom + ph + 8 <= rr.bottom ? d.bottom - rr.top + 8 : d.top - rr.top - ph - 8;
+    }
+    pop.style.left = clamp(left, 4, Math.max(4, rr.width - pw - 4)) + 'px';
+    pop.style.top = clamp(top, 4, Math.max(4, rr.height - ph - 4)) + 'px';
+    const off = (e) => {
+      if (pop.contains(e.target) || anchor.contains(e.target)) return;
+      document.removeEventListener('pointerdown', off, true);
+      if (pop === this.colorPop) this.closeColors();
+      else if (pop === this.sizePop) this.closeSize();
+      else if (pop === this.uiPop) this.closeUiColors();
+    };
+    pop.offHandler = off;
+    setTimeout(() => { if (pop.isConnected) document.addEventListener('pointerdown', off, true); });
+  }
+
+  /* ---------------- minimising the floating tools ---------------- */
+
+  /* Folded up, the floating tools are just the handle and the tool in hand (ringed in its colour);
+     tapping that tool opens them again. */
+  setDockMin(min) {
+    this.closePops();
+    this.prefs.dockMin = min;
+    this.host.savePrefs();
+    this.dock.classList.toggle('is-min', min);
+    this.placeDock();
+  }
+
+  refreshMini() {
+    const b = this.miniBtn;
+    if (!b) return;
+    const p = this.prefs, t = TOOLS.find((x) => x[0] === p.tool) || TOOLS[0];
+    const ink = p.tool === 'pen' ? p.penColor : p.tool === 'highlighter' ? p.hlColor : 'transparent';
+    this.host.setIcon(b, t[1]);
+    b.style.setProperty('--ink', ink);
+    b.setAttribute('aria-label', 'Show the tools (' + t[2].split(' (')[0] + ')'); b.title = b.getAttribute('aria-label');
+    this.dock.classList.toggle('is-min', !!p.dockMin);
+  }
+
+  /* ---------------- toolbar colour ---------------- */
+
+  /* The colour of the tools: the highlight on the tool in hand, the size slider and the frames.
+     Empty means Obsidian's own accent colour. */
+  applyUiColor() {
+    const c = this.prefs.uiColor;
+    for (const t of [this.root]) {
+      if (c) { t.style.setProperty('--inknote-accent', c); t.style.setProperty('--inknote-on-accent', onColor(c)); }
+      else { t.style.removeProperty('--inknote-accent'); t.style.removeProperty('--inknote-on-accent'); }
+    }
+  }
+
+  openUiColors(anchor) {
+    this.closePops();
+    this.uiAnchor = anchor;
+    const p = this.prefs, pop = this.uiPop = el('div', 'inknote-colorpop inknote-uipop', this.root);
+    const title = el('div', 'inknote-poptitle', pop);
+    title.textContent = 'Toolbar colour';
+    for (const c of UI_COLORS) {
+      const b = this.swatch(pop, c || 'var(--interactive-accent, #6d5ae6)', c ? 'Toolbar colour' : 'Obsidian accent colour', () => this.setUiColor(c));
+      if (!c) b.classList.add('inknote-themeswatch');
+      if ((p.uiColor || '') === c) b.classList.add('is-active');
+    }
+    const wrap = el('div', 'inknote-swatch inknote-custom', pop);
+    if (p.uiColor && !UI_COLORS.includes(p.uiColor)) { wrap.classList.add('is-active'); wrap.style.background = p.uiColor; }
+    const custom = el('input', '', wrap);
+    custom.type = 'color'; custom.value = p.uiColor || '#6d5ae6';
+    custom.setAttribute('aria-label', 'Custom toolbar colour');
+    custom.addEventListener('input', () => { p.uiColor = custom.value; this.applyUiColor(); });
+    custom.addEventListener('change', () => this.setUiColor(custom.value));
+    this.placePop(pop, anchor);
+  }
+
+  setUiColor(c) {
+    this.prefs.uiColor = c;
+    this.host.savePrefs();
+    if (this.host.uiColorChanged) this.host.uiColorChanged(); else this.applyUiColor();
+    const a = this.uiPop && this.uiAnchor;
+    if (this.uiPop) { this.closeUiColors(); if (a && a.isConnected) this.openUiColors(a); }
+  }
+
+  closeUiColors() {
+    if (!this.uiPop) return;
+    document.removeEventListener('pointerdown', this.uiPop.offHandler, true);
+    this.uiPop.remove(); this.uiPop = null;
   }
 
   /* ---------------- dark pages ---------------- */
@@ -1360,11 +1554,13 @@ class Editor {
     b.style.backgroundColor = color;
     b.setAttribute('role', 'button');
     b.setAttribute('aria-label', label);
-    b.addEventListener('click', (e) => { e.preventDefault(); fn(); });
+    b.tabIndex = 0;
+    onTap(b, () => fn());
     return b;
   }
 
   openColors(anchor) {
+    this.closePops();
     const p = this.prefs, hl = p.tool === 'highlighter', cur = hl ? p.hlColor : p.penColor;
     const colors = hl ? HL_COLORS : PEN_COLORS;
     const pop = this.colorPop = el('div', 'inknote-colorpop', this.root);
@@ -1379,28 +1575,13 @@ class Editor {
     custom.type = 'color'; custom.value = cur;
     custom.setAttribute('aria-label', 'Custom colour');
     custom.addEventListener('change', () => this.setColor(custom.value));
-    // Next to the palette: beside a column (on the side with more room), else below the row, or
-    // above it when the palette is low on the screen.
-    const r = anchor.getBoundingClientRect(), rr = this.root.getBoundingClientRect(), d = this.dock.getBoundingClientRect();
-    const pw = pop.offsetWidth, ph = pop.offsetHeight;
-    let left, top;
-    if (this.dock.classList.contains('is-vertical')) {
-      left = d.left - rr.left > rr.right - d.right ? d.left - rr.left - pw - 8 : d.right - rr.left + 8;
-      top = r.top - rr.top - 8;
-    } else {
-      left = r.left - rr.left - 8;
-      top = d.bottom + ph + 8 <= rr.bottom ? d.bottom - rr.top + 8 : d.top - rr.top - ph - 8;
-    }
-    pop.style.left = clamp(left, 4, Math.max(4, rr.width - pw - 4)) + 'px';
-    pop.style.top = clamp(top, 4, Math.max(4, rr.height - ph - 4)) + 'px';
-    this.popOff = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) this.closeColors(); };
-    setTimeout(() => document.addEventListener('pointerdown', this.popOff, true));
+    this.placePop(pop, anchor);
   }
 
   closeColors() {
     if (!this.colorPop) return;
+    document.removeEventListener('pointerdown', this.colorPop.offHandler, true);
     this.colorPop.remove(); this.colorPop = null;
-    document.removeEventListener('pointerdown', this.popOff, true);
   }
 
   refreshState() {
@@ -1458,6 +1639,7 @@ class Editor {
     items.push({ title: 'Cream paper', checked: nb.paper === 'cream', click: () => { nb.paper = 'cream'; this.dropBases(); this.layout(); this.changed(); } });
     items.push('-');
     items.push({ title: 'Dark page', checked: !!p.dark, click: () => { p.dark = !p.dark; this.host.savePrefs(); this.refreshTheme(); } });
+    items.push({ title: 'Toolbar colour…', click: () => setTimeout(() => this.openUiColors(this.gearBtn.offsetParent ? this.gearBtn : this.fab)) });
     items.push('-');
     items.push(toggle('fingerDraw', 'Draw with finger'), toggle('scribbleErase', 'Scribble to erase'), toggle('holdSnap', 'Hold to straighten lines and circles'));
     this.host.menu(items, evt);
@@ -3811,6 +3993,9 @@ class InknoteView extends obsidian.TextFileView {
         await app.vault.createBinary(path, buffer);
         return path;
       },
+      uiColorChanged: () => {
+        for (const l of app.workspace.getLeavesOfType(VIEW_TYPE)) if (l.view && l.view.editor) l.view.editor.applyUiColor();
+      },
       setPos: (pos) => { if (view.file && view.shown === view.file) plugin.setPos(view.file, pos); },
       getClipboard: () => plugin.clipboard,
       setClipboard: (s) => { plugin.clipboard = s; },
@@ -3853,6 +4038,12 @@ class InknoteSettingTab extends obsidian.PluginSettingTab {
       });
     new obsidian.Setting(c).setName('Default paper')
       .addDropdown((d) => d.addOptions({ white: 'White', cream: 'Cream' }).setValue(s.paper).onChange((v) => { s.paper = v; save(); }));
+
+    new obsidian.Setting(c).setName('Toolbar').setHeading();
+    const ui = new obsidian.Setting(c).setName('Toolbar colour').setDesc('The colour of the tool in hand and the size slider. Reset uses Obsidian\'s accent colour.');
+    const applyUi = () => { for (const l of this.app.workspace.getLeavesOfType(VIEW_TYPE)) if (l.view && l.view.editor) l.view.editor.applyUiColor(); };
+    if (ui.addColorPicker) ui.addColorPicker((cp) => cp.setValue(s.uiColor || '#6d5ae6').onChange((v) => { s.uiColor = v; save(); applyUi(); }));
+    ui.addExtraButton((b) => b.setIcon('rotate-ccw').setTooltip('Use Obsidian\'s accent colour').onClick(() => { s.uiColor = ''; save(); applyUi(); this.display(); }));
 
     new obsidian.Setting(c).setName('Pencil').setHeading();
     new obsidian.Setting(c).setName('Stroke stabilisation').setDesc('Higher is smoother but the ink trails the pencil a little more.')
