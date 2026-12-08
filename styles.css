@@ -19,12 +19,12 @@
 }
 
 .inknote-toolbar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  grid-template-areas: "left mid right";
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: 6px 10px;
-  padding: 6px 10px;
+  gap: 4px 10px;
+  padding: 3px 10px;
   border-bottom: 1px solid var(--background-modifier-border, #dcdce0);
   background: var(--background-primary, #fff);
 }
@@ -47,34 +47,129 @@
   min-width: 0;
 }
 
-.inknote-zone-left {
-  grid-area: left;
-  justify-self: start;
-}
-
-/* The drawing tools sit in a centred pill. */
-.inknote-zone-mid {
-  grid-area: mid;
-  justify-self: center;
-  padding: 3px 8px;
-  border-radius: 14px;
-  background: var(--background-secondary, #f0f0f3);
-}
-
 .inknote-zone-right {
-  grid-area: right;
-  justify-self: end;
+  margin-left: auto;
 }
 
-/* Not quite room to centre the tools exactly: centre them between the side zones instead. */
-.inknote-root.is-squeezed .inknote-toolbar {
-  grid-template-columns: auto 1fr auto;
+/* The slim bar on top has smaller buttons than the floating tools. */
+.inknote-root .inknote-toolbar button.inknote-btn,
+.inknote-root .inknote-toolbar button.inknote-pagelabel {
+  height: 34px;
 }
 
-/* Narrow pane (iPad portrait, split view): tools on their own centred row on top. */
-.inknote-root.is-narrow .inknote-toolbar {
-  grid-template-columns: auto 1fr;
-  grid-template-areas: "mid mid" "left right";
+.inknote-root .inknote-toolbar button.inknote-btn {
+  width: 34px;
+}
+
+/* ---------- whiteboards ---------- */
+
+/* The board's grid, a repeating tile under the ink that slides with the view. */
+.inknote-grid {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.inknote-root.is-board .inknote-grid {
+  display: block;
+}
+
+/* No paper edge on a whiteboard, and no page buttons. */
+.inknote-root.is-board .inknote-page {
+  box-shadow: none;
+}
+
+.inknote-root.is-board .inknote-pagegroup {
+  display: none;
+}
+
+.inknote-root.is-board .inknote-base {
+  width: auto;
+  height: auto;
+}
+
+/* ---------- floating tools ---------- */
+
+.inknote-dock {
+  position: absolute;
+  z-index: 10;
+  left: 6px;
+  top: 6px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 16px;
+  border: 1px solid var(--background-modifier-border, #dcdce0);
+  background: var(--background-primary, #fff);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+  cursor: default;
+  touch-action: none;
+}
+
+.inknote-dock.is-dragging {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0.96;
+}
+
+.inknote-dockgrip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 40px;
+  border-radius: 8px;
+  color: var(--text-faint, #999);
+  cursor: grab;
+  touch-action: none;
+}
+
+.inknote-dock.is-dragging .inknote-dockgrip {
+  cursor: grabbing;
+}
+
+.inknote-dockgrip svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Thin dividers between the groups. */
+.inknote-dock > .inknote-group + .inknote-group:not(:empty) {
+  padding-left: 6px;
+  border-left: 1px solid var(--background-modifier-border, #e3e3e8);
+}
+
+/* Against the left or right edge the palette is a column. */
+.inknote-dock.is-vertical {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  max-width: none;
+  padding: 4px 4px 8px;
+}
+
+.inknote-dock.is-vertical .inknote-group {
+  flex-direction: column;
+}
+
+.inknote-dock.is-vertical > .inknote-group + .inknote-group:not(:empty) {
+  padding: 6px 0 0;
+  border-left: none;
+  border-top: 1px solid var(--background-modifier-border, #e3e3e8);
+}
+
+.inknote-dock.is-vertical .inknote-dockgrip {
+  width: 40px;
+  height: 22px;
+}
+
+.inknote-dock.is-vertical .inknote-dockgrip svg {
+  transform: rotate(90deg);
 }
 
 .inknote-root button.inknote-btn {
