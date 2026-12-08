@@ -23,15 +23,20 @@ enable it. If buggy, install BRAT and paste this repo link into it.
 
 - **New notebook:** the pencil icon in the left ribbon, the command "Inknote: New notebook", or
   long-press / right-click a folder → "New ink notebook".
+- **Floating tools:** undo, redo, pen, highlighter, eraser, lasso, text, colour and size sit in one
+  floating bar. Drag it by its ⠿ handle to anywhere on the screen; drop it against the left or right
+  edge and it stands up as a column. It stays where you left it.
 - **Pencil draws, fingers navigate.** One finger scrolls a zoomed page, two fingers pinch-zoom.
+  You can't zoom out past the page's width: pull further and it stretches, then springs back.
   (Finger drawing can be turned on in the gear menu.)
-- **Tools:** pen, highlighter, eraser, lasso and text, in the middle of the toolbar, with the
-  colour and three sizes beside them. Tap the colour dot for more colours or a custom one.
+- **Tools:** pen, highlighter, eraser, lasso and text, in the floating bar, with the colour and
+  three sizes beside them. Tap the colour dot for more colours or a custom one.
 - **Erase:** the eraser has two modes. **Precise** rubs out only the ink under the circle;
   **Stroke** removes every stroke it touches. You can also scribble back and forth over ink with
   the pen.
 - **Lines, circles and rectangles:** draw, then keep the pencil down for a moment. A line snaps
-  straight, a loop snaps to a circle or ellipse, and a four-sided loop to a rectangle.
+  straight (even a long, shaky one), a loop snaps to a circle or ellipse, and a four-sided loop to a
+  rectangle.
 - **Lasso:** circle ink to select it, or tap a single stroke, text box or picture. Drag to move,
   use the corner handles to resize and the top handle to turn. The popup copies, cuts, duplicates
   and deletes. Tapping a colour recolours the selection. Paste works on any page or notebook.
@@ -55,12 +60,20 @@ enable it. If buggy, install BRAT and paste this repo link into it.
   red ribbon (tap a ribbon to add or remove one) and **Bookmarks** shows only those pages.
 - **Picks up where you left off:** each notebook reopens on the page, zoom and position you left.
 
+## Whiteboards
+
+A whiteboard is one endless page: scroll and zoom as far as you like in any direction. Make one with
+the command "Inknote: New whiteboard", by choosing **Whiteboard** in the New notebook window, or by
+long-pressing / right-clicking a folder → "New ink whiteboard". The squares, lines or dots run on
+forever (gear menu), and **Show everything** in the ⋯ menu zooms out to all your work. Exporting a
+whiteboard as PDF or PNG gives one page just big enough for everything on it.
+
 ## Full-screen writing
 
-The ⤢ button fills the whole screen with the page, zoomed to its width. The toolbar folds into one
-round button in the corner, which shows the tool you are holding in its colour. Tap it to open the
-tools as a strip down the right edge, and tap again to tuck them away. Leave with ⤡ in the strip, or
-Esc on a keyboard.
+The ⤢ button fills the whole screen with the page, zoomed to its width. The floating tools stay; the
+rest of the toolbar folds into one round button in the corner. Tap it to open pages and menus as a
+strip down the right edge, and tap again to tuck them away. Leave with ⤡ in the strip, or Esc on a
+keyboard.
 
 ## PDFs and export
 

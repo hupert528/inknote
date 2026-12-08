@@ -68,10 +68,16 @@ const DEFAULT_PREFS = {
 const uid = () => Math.random().toString(36).slice(2, 10);
 const r2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+/* Rubber band: past the edge at lo / hi, a value moves less and less the further it is pulled (the
+   way iOS scroll views stretch); D is how far it could ever stretch. */
+const stretch = (d, D) => (1 - 1 / ((d * 0.55) / D + 1)) * D;
+const rubber = (v, lo, hi, D) => (v < lo ? lo - stretch(lo - v, D) : v > hi ? hi + stretch(v - hi, D) : v);
 
+/* opts.board makes a whiteboard: one page with no edges. (w and h are then only the size used to
+   place things like pictures and text boxes, never a border.) */
 function newNotebook(prefs, opts) {
   const o = Object.assign({ template: prefs.template, landscape: prefs.landscape }, opts);
-  return {
+  const nb = {
     version: 2,
     w: o.landscape ? A4[1] : A4[0],
     h: o.landscape ? A4[0] : A4[1],
@@ -79,6 +85,19 @@ function newNotebook(prefs, opts) {
     pages: [{ id: uid(), tpl: o.template, strokes: [] }],
     pics: {},
   };
+  if (o.board) nb.board = true;
+  return nb;
+}
+
+/* The smallest box around everything on a page, or null when it is empty. */
+function contentBox(page) {
+  let b = null;
+  for (const o of page.strokes.concat(page.items || [])) {
+    const q = boxOf(o);
+    if (!b) b = Object.assign({}, q);
+    else { b.x0 = Math.min(b.x0, q.x0); b.y0 = Math.min(b.y0, q.y0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); }
+  }
+  return b;
 }
 
 /* Pictures live inside the notebook: nb.pics maps an id to the picture as a data: URL, and a picture
@@ -197,7 +216,9 @@ function serializeNotebook(nb) {
   // Text boxes, pictures and bookmarks need version 3; without them the file stays readable by version 2
   // plugins. Pictures stored inside the notebook need version 4, so an older plugin on another device
   // refuses the file instead of saving over it without them.
-  const o = { version: hasPics ? 4 : hasItems ? 3 : 2, w: nb.w, h: nb.h, spacing: nb.spacing, paper: nb.paper, styles, pg };
+  // Whiteboards need version 5: an older plugin would show only one page-sized corner of the board.
+  const o = { version: nb.board ? 5 : hasPics ? 4 : hasItems ? 3 : 2, w: nb.w, h: nb.h, spacing: nb.spacing, paper: nb.paper, styles, pg };
+  if (nb.board) o.board = 1;
   if (hasPics) o.pics = pics;
   return JSON.stringify(o);
 }
@@ -206,13 +227,14 @@ function parseNotebook(text, prefs) {
   if (!text || !text.trim()) return newNotebook(prefs);
   const d = JSON.parse(text);
   if (!d || typeof d !== 'object') throw new Error('Not an Inknote notebook');
-  if (d.version > 4) throw new Error('it was made by a newer version of Inknote — update the plugin on this device');
+  if (d.version > 5) throw new Error('it was made by a newer version of Inknote — update the plugin on this device');
   const v2 = Array.isArray(d.pg);
   if (!v2 && !Array.isArray(d.pages)) throw new Error('Not an Inknote notebook');
   const nb = {
     version: 2, w: +d.w || A4[0], h: +d.h || A4[1],
     spacing: +d.spacing || 5 * MM, paper: PAPERS[d.paper] ? d.paper : 'white', pages: [], pics: {},
   };
+  if (d.board) nb.board = true;
   if (d.pics && typeof d.pics === 'object') {
     for (const id in d.pics) if (typeof d.pics[id] === 'string' && d.pics[id].startsWith('data:image/')) nb.pics[id] = d.pics[id];
   }
@@ -246,6 +268,7 @@ function parseNotebook(text, prefs) {
     nb.pages.push(page);
   }
   if (!nb.pages.length) nb.pages.push({ id: uid(), tpl: prefs.template, strokes: [] });
+  if (nb.board) nb.pages.length = 1;                    // a whiteboard is a single endless page
   return nb;
 }
 
@@ -445,8 +468,11 @@ function recognizeShape(p) {
     // as its chord too, but its middle sits well off to one side.
     let dev = 0;
     for (let i = 3; i < p.length - 3; i += 3) dev = Math.max(dev, Math.abs((bx - ax) * (ay - p[i + 1]) - (ax - p[i]) * (by - ay)) / chord);
-    return dev <= Math.max(1.2, 0.07 * chord) ? { k: 'line', ax, ay, bx, by, pr } : null;
+    if (dev <= Math.max(1.2, 0.07 * chord)) return { k: 'line', ax, ay, bx, by, pr };
   }
+  // A long, shaky line: the tremor makes the ink much longer than the line, so test the line with
+  // the shake evened out instead. Shapes like "S", "(" or "~" are smooth already and stay as drawn.
+  if (chord > 40 && chord / len > 0.62 && wobblyLine(p, len, ax, ay, bx, by, chord)) return { k: 'line', ax, ay, bx, by, pr };
   if (chord / len < 0.3) {
     const b = ptsBox(p, 3);
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
@@ -534,6 +560,32 @@ function shapePts(sh) {
     out.push(r2(sh.cx + x * c - y * s), r2(sh.cy + x * s + y * c), sh.pr);
   }
   return out;
+}
+
+/* Whether the points p (len long) are a straight line once a hand's shake is evened out: the path is
+   resampled evenly and each point averaged with its neighbours over about a sixth of its length.
+   Shake (many small waves) averages away; a real bend, which is longer than that, doesn't. */
+function wobblyLine(p, len, ax, ay, bx, by, chord) {
+  const N = 120, step = len / N, q = [];
+  let j = 3, run = 0;                                  // run: path length up to point j-3
+  for (let k = 0; k <= N; k++) {
+    const want = k * step;
+    while (j < p.length - 3 && run + Math.hypot(p[j] - p[j - 3], p[j + 1] - p[j - 2]) < want) { run += Math.hypot(p[j] - p[j - 3], p[j + 1] - p[j - 2]); j += 3; }
+    const seg = Math.hypot(p[j] - p[j - 3], p[j + 1] - p[j - 2]) || 1, t = clamp((want - run) / seg, 0, 1);
+    q.push(p[j - 3] + (p[j] - p[j - 3]) * t, p[j - 2] + (p[j + 1] - p[j - 2]) * t);
+  }
+  const W = Math.round(N / 12);                        // averages over 2W+1 points: 1/6 of the path
+  let dev = 0, sl = 0, px = 0, py = 0;
+  for (let k = 0; k <= N; k++) {
+    let x = 0, y = 0, n = 0;
+    for (let m = Math.max(0, k - W); m <= Math.min(N, k + W); m++) { x += q[2 * m]; y += q[2 * m + 1]; n++; }
+    x /= n; y /= n;
+    if (k) sl += Math.hypot(x - px, y - py);
+    px = x; py = y;
+    dev = Math.max(dev, Math.abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / chord);
+  }
+  // Evened out, it runs nearly straight from end to end and never strays far from the line.
+  return dev <= 0.06 * chord && sl < chord * 1.08;
 }
 
 /* Returns corrected points for a straight line, circle/ellipse or rectangle, or null. */
@@ -962,6 +1014,9 @@ class Editor {
     this.stage = el('div', 'inknote-stage', this.root);
     // viewEl carries page-turn slides; pageEl is the paper itself (shadow, colour, true position);
     // the canvases cover the visible area and are drawn at the screen's real pixel density.
+    // A whiteboard's squares / dots / lines: one tile pattern that slides with the view (pages draw
+    // theirs on the paper instead).
+    this.grid = el('div', 'inknote-grid', this.stage);
     this.viewEl = el('div', 'inknote-view', this.stage);
     this.pageEl = el('div', 'inknote-page', this.viewEl);
     // The pages either side, shown only while turning, so the next page slides in beside this one.
@@ -994,7 +1049,7 @@ class Editor {
     // swallows its pointer events until the pencil lifts.
     st.addEventListener('touchstart', (e) => {
       e.stopPropagation();
-      if (!this.selBar.contains(e.target) && !this.inTextEditor(e.target)) e.preventDefault();
+      if (!this.selBar.contains(e.target) && !this.dock.contains(e.target) && !this.inTextEditor(e.target)) e.preventDefault();
     }, { passive: false });
     // overflow:hidden boxes can still be scrolled by the browser; any scroll would shift the page
     // away from where the pen maths thinks it is.
@@ -1065,31 +1120,24 @@ class Editor {
     return b;
   }
 
-  /* Three zones: edit actions on the left, the drawing tools centred, pages and menus on the right.
-     On a narrow pane the tools get a row of their own on top. */
+  /* The tools you use all the time (undo, redo, the drawing tools, colour and size) are in the
+     floating palette, which can be dragged anywhere over the page. The slim bar on top keeps the
+     rest: paste and pictures on the left, pages and menus on the right. */
   buildToolbar() {
     const t = this.toolbar;
     this.toolBtns = {};
     const left = el('div', 'inknote-zone inknote-zone-left', t);
-    const mid = el('div', 'inknote-zone inknote-zone-mid', t);
     const right = el('div', 'inknote-zone inknote-zone-right', t);
-
-    const g1 = el('div', 'inknote-group inknote-tools', mid);
-    g1.setAttribute('role', 'toolbar'); g1.setAttribute('aria-label', 'Drawing tools');
-    for (const [tool, icon, label] of TOOLS) this.toolBtns[tool] = this.btn(g1, icon, label, () => this.setTool(tool));
-    this.palette = el('div', 'inknote-group', mid);
-    this.sizes = el('div', 'inknote-group', mid);
+    this.buildDock();
 
     const g2 = el('div', 'inknote-group', left);
-    this.undoBtn = this.btn(g2, 'undo-2|undo', 'Undo', () => this.undo());
-    this.redoBtn = this.btn(g2, 'redo-2|redo', 'Redo', () => this.redo());
     this.pasteBtn = this.btn(g2, 'clipboard-paste|clipboard', 'Paste', () => this.paste());
     this.btn(g2, 'image-plus|image', 'Insert picture', (e) => this.host.menu([
       { title: 'Photo or file from this device…', icon: 'camera', click: () => this.pickDeviceImage() },
       { title: 'Picture from the vault…', icon: 'image', click: () => this.pickVaultImage() },
     ], e));
 
-    const g3 = el('div', 'inknote-group', right);
+    const g3 = el('div', 'inknote-group inknote-pagegroup', right);
     this.prevBtn = this.btn(g3, 'chevron-left', 'Previous page', () => this.goTo(this.pageIndex - 1, -1));
     this.pageLabel = el('button', 'inknote-pagelabel', g3);
     this.pageLabel.title = 'All pages';
@@ -1103,6 +1151,89 @@ class Editor {
     this.btn(g4, 'settings|settings-2', 'Settings: page style and pencil options', (e) => this.settingsMenu(e));
     this.btn(g4, 'more-horizontal|more-vertical', 'More', (e) => this.moreMenu(e));
     this.refreshToolbar();
+  }
+
+  /* The floating palette: a handle to drag it by, undo and redo, the tools, then the colour and
+     sizes of the tool in hand. Dragged against the left or right edge it turns into a column. */
+  buildDock() {
+    const d = this.dock = el('div', 'inknote-dock', this.stage);
+    d.setAttribute('role', 'toolbar'); d.setAttribute('aria-label', 'Tools');
+    const grip = this.dockGrip = el('div', 'inknote-dockgrip', d);
+    grip.setAttribute('role', 'button');
+    grip.setAttribute('aria-label', 'Move the tools');
+    grip.title = 'Drag to move the tools';
+    this.host.setIcon(grip, 'grip-vertical|grip');
+    const g0 = el('div', 'inknote-group', d);
+    this.undoBtn = this.btn(g0, 'undo-2|undo', 'Undo', () => this.undo());
+    this.redoBtn = this.btn(g0, 'redo-2|redo', 'Redo', () => this.redo());
+    const g1 = el('div', 'inknote-group inknote-tools', d);
+    g1.setAttribute('aria-label', 'Drawing tools');
+    for (const [tool, icon, label] of TOOLS) this.toolBtns[tool] = this.btn(g1, icon, label, () => this.setTool(tool));
+    this.palette = el('div', 'inknote-group inknote-palette', d);
+    this.sizes = el('div', 'inknote-group inknote-sizes', d);
+    grip.addEventListener('pointerdown', (e) => this.dockDown(e));
+    grip.addEventListener('pointermove', (e) => this.dockMove(e));
+    grip.addEventListener('pointerup', (e) => this.dockUp(e));
+    grip.addEventListener('pointercancel', (e) => this.dockUp(e));
+  }
+
+  dockDown(e) {
+    e.preventDefault(); e.stopPropagation();
+    try { this.dockGrip.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    const g = this.dockGrip.getBoundingClientRect();
+    // Where on the handle it was picked up, so the handle stays under the finger.
+    this.dockDrag = { id: e.pointerId, ox: e.clientX - (g.left + g.width / 2), oy: e.clientY - (g.top + g.height / 2) };
+    this.dock.classList.add('is-dragging');
+  }
+
+  dockMove(e) {
+    const dr = this.dockDrag;
+    if (!dr || dr.id !== e.pointerId) return;
+    const r = this.stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    // Near the left or right edge the palette stands up as a column (if the screen is tall enough).
+    const vertical = x < 60 || x > r.width - 60;
+    if (vertical !== this.dock.classList.contains('is-vertical')) this.setDockVertical(vertical);
+    this.placeDockGrip(x - dr.ox, y - dr.oy);
+  }
+
+  dockUp(e) {
+    const dr = this.dockDrag;
+    if (!dr || dr.id !== e.pointerId) return;
+    this.dockDrag = null;
+    this.dock.classList.remove('is-dragging');
+    const W = this.stage.clientWidth, H = this.stage.clientHeight;
+    this.prefs.dock = { x: r2(this.dock.offsetLeft / Math.max(1, W - this.dock.offsetWidth)), y: r2(this.dock.offsetTop / Math.max(1, H - this.dock.offsetHeight)), v: this.dock.classList.contains('is-vertical') };
+    this.host.savePrefs();
+  }
+
+  setDockVertical(v) {
+    this.dock.classList.toggle('is-vertical', v);
+    // A column that would not fit the height of the screen stays a row.
+    if (v && this.dock.offsetHeight > this.stage.clientHeight - 12) this.dock.classList.remove('is-vertical');
+  }
+
+  /* Moves the palette so its handle's centre is at x, y (in the page area), kept fully on screen. */
+  placeDockGrip(x, y) {
+    const d = this.dock, g = this.dockGrip;
+    this.setDockAt(x - (g.offsetLeft + g.offsetWidth / 2), y - (g.offsetTop + g.offsetHeight / 2));
+  }
+
+  setDockAt(left, top) {
+    const d = this.dock, m = 6, W = this.stage.clientWidth, H = this.stage.clientHeight;
+    d.style.left = clamp(left, m, Math.max(m, W - d.offsetWidth - m)) + 'px';
+    d.style.top = clamp(top, m, Math.max(m, H - d.offsetHeight - m)) + 'px';
+  }
+
+  /* Puts the palette where it was left (as a share of the free space, so it keeps its corner when
+     the window changes size); the first time, centred at the top. */
+  placeDock() {
+    if (!this.dock || this.dockDrag) return;
+    const W = this.stage.clientWidth, H = this.stage.clientHeight;
+    if (!W || !H) return;
+    const pos = this.prefs.dock || { x: 0.5, y: 0, v: false };
+    this.dock.style.maxWidth = W - 12 + 'px';
+    this.setDockVertical(!!pos.v);
+    this.setDockAt(clamp(+pos.x || 0, 0, 1) * (W - this.dock.offsetWidth), clamp(+pos.y || 0, 0, 1) * (H - this.dock.offsetHeight));
   }
 
   refreshToolbar() {
@@ -1156,6 +1287,7 @@ class Editor {
     this.refreshState();
     this.refreshFab();
     this.fitToolbar();
+    this.placeDock();
   }
 
   /* ---------------- dark pages ---------------- */
@@ -1184,6 +1316,7 @@ class Editor {
     if (this.turnState) this.finishTurn();
     this.closeColors();
     const ch0 = this.stage.clientHeight, mid = (ch0 / 2 - this.ty) / this.scale;  // page spot at mid-screen
+    const midX = (this.stage.clientWidth / 2 - this.tx) / this.scale;
     this.focusMode = on; this.focusOpen = false;
     (on ? document.body : this.home).appendChild(this.root);
     this.root.classList.toggle('is-focus', on);
@@ -1192,8 +1325,10 @@ class Editor {
     this.focusBtn.title = this.focusBtn.getAttribute('aria-label');
     this.host.setIcon(this.focusBtn, on ? 'minimize-2|minimize|shrink' : 'maximize-2|maximize|expand');
     this.refreshFab();
-    // Zoom to the new width and keep the same part of the page in the middle of the screen.
-    this.fit();
+    // Zoom to the new width and keep the same part of the page in the middle of the screen. (A
+    // whiteboard keeps its zoom and just keeps the same spot in the middle.)
+    if (this.nb.board) this.tx = this.stage.clientWidth / 2 - midX * this.scale;
+    else this.fit();
     this.ty = this.stage.clientHeight / 2 - mid * this.scale;
     this.clampPan(); this.applyTransform(); this.render();
     this.root.focus({ preventScroll: true });
@@ -1208,14 +1343,12 @@ class Editor {
     this.fitToolbar();
   }
 
-  /* The corner button shows the tool in hand, ringed in its colour; while unfolded, an arrow to fold it. */
+  /* The corner button opens the rest of the toolbar (the tools stay in the floating palette); while
+     unfolded, it shows an arrow to fold it. */
   refreshFab() {
     if (!this.fab) return;
-    const p = this.prefs, t = TOOLS.find((x) => x[0] === p.tool) || TOOLS[0];
-    const ink = p.tool === 'pen' ? p.penColor : p.tool === 'highlighter' ? p.hlColor : 'transparent';
-    this.host.setIcon(this.fab, this.focusOpen ? 'chevron-up' : t[1]);
-    this.fab.style.setProperty('--ink', this.focusOpen ? 'transparent' : ink);
-    const label = this.focusOpen ? 'Hide toolbar' : 'Show toolbar (' + t[2].split(' (')[0] + ')';
+    this.host.setIcon(this.fab, this.focusOpen ? 'chevron-up' : 'menu');
+    const label = this.focusOpen ? 'Hide menu' : 'Pages and menu';
     this.fab.setAttribute('aria-label', label); this.fab.title = label;
     this.fab.setAttribute('aria-expanded', String(this.focusOpen));
   }
@@ -1246,16 +1379,20 @@ class Editor {
     custom.type = 'color'; custom.value = cur;
     custom.setAttribute('aria-label', 'Custom colour');
     custom.addEventListener('change', () => this.setColor(custom.value));
-    const r = anchor.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
-    if (this.focusMode && this.focusOpen) {
-      // Toolbar is a strip down the right edge: open the colours to its left.
-      const strip = this.toolbar.getBoundingClientRect();
-      pop.style.left = Math.max(4, strip.left - rr.left - pop.offsetWidth - 8) + 'px';
-      pop.style.top = clamp(r.top - rr.top - 8, 4, Math.max(4, rr.height - pop.offsetHeight - 4)) + 'px';
+    // Next to the palette: beside a column (on the side with more room), else below the row, or
+    // above it when the palette is low on the screen.
+    const r = anchor.getBoundingClientRect(), rr = this.root.getBoundingClientRect(), d = this.dock.getBoundingClientRect();
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left, top;
+    if (this.dock.classList.contains('is-vertical')) {
+      left = d.left - rr.left > rr.right - d.right ? d.left - rr.left - pw - 8 : d.right - rr.left + 8;
+      top = r.top - rr.top - 8;
     } else {
-      pop.style.top = r.bottom - rr.top + 6 + 'px';
-      pop.style.left = clamp(r.left - rr.left - 8, 4, Math.max(4, rr.width - pop.offsetWidth - 4)) + 'px';
+      left = r.left - rr.left - 8;
+      top = d.bottom + ph + 8 <= rr.bottom ? d.bottom - rr.top + 8 : d.top - rr.top - ph - 8;
     }
+    pop.style.left = clamp(left, 4, Math.max(4, rr.width - pw - 4)) + 'px';
+    pop.style.top = clamp(top, 4, Math.max(4, rr.height - ph - 4)) + 'px';
     this.popOff = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) this.closeColors(); };
     setTimeout(() => document.addEventListener('pointerdown', this.popOff, true));
   }
@@ -1311,8 +1448,9 @@ class Editor {
   settingsMenu(evt) {
     const nb = this.nb, page = this.page, p = this.prefs, items = [];
     const toggle = (key, title) => ({ title, checked: !!p[key], click: () => { p[key] = !p[key]; this.host.savePrefs(); } });
-    for (const k in TEMPLATES) items.push({ title: TEMPLATES[k] + ' page', checked: page.tpl === k, click: () => { page.tpl = k; this.renderMain(); this.changed(); } });
-    items.push({ title: 'Use this style on all pages', click: () => { for (const q of nb.pages) q.tpl = page.tpl; this.dropBases(); this.layout(); this.changed(); } });
+    const kind = nb.board ? ' background' : ' page';
+    for (const k in TEMPLATES) items.push({ title: TEMPLATES[k] + kind, checked: page.tpl === k, click: () => { page.tpl = k; this.layout(); this.renderMain(); this.changed(); } });
+    if (!nb.board) items.push({ title: 'Use this style on all pages', click: () => { for (const q of nb.pages) q.tpl = page.tpl; this.dropBases(); this.layout(); this.changed(); } });
     items.push('-');
     for (const [v, title] of SPACINGS) items.push({ title: 'Grid: ' + title.toLowerCase(), checked: Math.abs(nb.spacing - v) < 0.1, click: () => { nb.spacing = v; this.dropBases(); this.layout(); this.changed(); } });
     items.push('-');
@@ -1327,6 +1465,19 @@ class Editor {
 
   /* ⋯ button: things you do — export, import, page actions. */
   moreMenu(evt) {
+    if (this.nb.board) {
+      this.host.menu([
+        { title: 'Export whiteboard as PDF', icon: 'file-down', click: () => this.exportPdf() },
+        { title: 'Export whiteboard as PNG', icon: 'image', click: () => this.exportPng() },
+        '-',
+        { title: 'Insert picture from device…', icon: 'image-plus', click: () => this.pickDeviceImage() },
+        { title: 'Insert picture from vault…', icon: 'image', click: () => this.pickVaultImage() },
+        '-',
+        { title: 'Show everything', icon: 'maximize', click: () => { this.fit(); this.applyTransform(); this.render(); } },
+        { title: 'Clear whiteboard', icon: 'eraser', click: () => this.clearPage() },
+      ], evt);
+      return;
+    }
     this.host.menu([
       { title: 'Export notebook as PDF', icon: 'file-down', click: () => this.exportPdf() },
       { title: 'Export some pages as PDF…', icon: 'files', click: () => this.openOverview(true) },
@@ -1348,13 +1499,19 @@ class Editor {
 
   layout() {
     this.root.classList.toggle('is-dark-page', this.dark);
+    this.root.classList.toggle('is-board', !!this.nb.board);
     const cw = this.stage.clientWidth, ch = this.stage.clientHeight;
     if (!cw || !ch) return;
+    const paper = (this.dark ? DARK_PAPER : PAPERS[this.nb.paper] || PAPERS.white).bg;
     for (const p of [this.pageEl, ...this.sides]) {
       p.style.width = this.nb.w + 'px'; p.style.height = this.nb.h + 'px';
-      p.style.background = (this.dark ? DARK_PAPER : PAPERS[this.nb.paper] || PAPERS.white).bg;
+      p.style.background = this.nb.board ? 'transparent' : paper;
     }
+    // A whiteboard is paper all the way to the edges of the screen.
+    this.stage.style.background = this.nb.board ? paper : '';
+    this.gridKey = null;
     this.fitToolbar();
+    this.placeDock();
     if (!this.ready) {
       this.ready = true; this.fit();
       // Same zoom and scroll as last time — unless the window is now a different width.
@@ -1365,21 +1522,11 @@ class Editor {
     this.clampPan(); this.applyTransform(); this.render();
   }
 
-  /* Toolbar layout by available width: tools exactly centred with room on both sides; otherwise
-     centred in the space between the side zones on one row; otherwise on a centred row of their
-     own above the rest. */
+  /* The top bar is one row with a zone at each end (it wraps on its own when the pane is narrow);
+     in full screen it is the strip under the corner button. */
   fitToolbar() {
-    const z = this.toolbar.children, W = this.toolbar.clientWidth;
     if (this.focusMode && this.focusOpen) { this.fitStrip(); return; }
     this.clearStrip();
-    if (!W || z.length < 3) return;
-    // Measure each zone on one line: a zone that has already wrapped would report its squeezed width.
-    this.root.classList.add('is-measuring');
-    const L = z[0].scrollWidth, M = z[1].scrollWidth, R = z[2].scrollWidth;
-    this.root.classList.remove('is-measuring');
-    const centred = W >= 2 * Math.max(L, R) + M + 40, oneRow = W >= L + M + R + 40;
-    this.root.classList.toggle('is-squeezed', !centred && oneRow);
-    this.root.classList.toggle('is-narrow', !oneRow);
   }
 
   /* Full-screen toolbar: the zones are columns of buttons down the right edge, under the corner button.
@@ -1387,7 +1534,7 @@ class Editor {
   fitStrip() {
     const t = this.toolbar, pad = 6, gap = 8;
     const room = this.root.clientHeight - t.offsetTop - 16 - 2 * pad;
-    const zones = [t.children[1], t.children[0], t.children[2]];   // tools, edit, pages
+    const zones = [t.children[0], t.children[1]];                   // paste and pictures, pages and menus
     const cols = [];
     for (const z of zones) {
       const h = z.offsetHeight;
@@ -1417,15 +1564,33 @@ class Editor {
     for (const z of t.children) z.style.top = z.style.right = '';
   }
 
+  /* The zoom "Zoom to fit" uses: the page as wide as the screen (up to a limit on wide screens). */
+  fitScale() {
+    const cw = this.stage.clientWidth;
+    return Math.min((cw - (this.focusMode ? 8 : 24)) / this.nb.w, this.focusMode ? 2.5 : 1.8) || 1;
+  }
+
+  /* How far you can zoom: never out past the fitted page, so the paper always fills the width. */
+  zoomRange() { return this.nb.board ? [0.1, 8] : [this.fitScale(), 8]; }
+
   fit() {
     const cw = this.stage.clientWidth;
-    this.scale = Math.min((cw - (this.focusMode ? 8 : 24)) / this.nb.w, this.focusMode ? 2.5 : 1.8);
+    if (this.nb.board) {
+      // Everything on the board in view (not zoomed in past 1.5); an empty board starts at its corner.
+      const ch = this.stage.clientHeight, b = contentBox(this.page), m = 32;
+      if (!b) { this.scale = 1; this.tx = this.ty = m; return; }
+      this.scale = clamp(Math.min((cw - 2 * m) / Math.max(1, b.x1 - b.x0), (ch - 2 * m) / Math.max(1, b.y1 - b.y0)), 0.1, 1.5);
+      this.tx = cw / 2 - ((b.x0 + b.x1) / 2) * this.scale; this.ty = ch / 2 - ((b.y0 + b.y1) / 2) * this.scale;
+      return;
+    }
+    this.scale = this.fitScale();
     this.tx = (cw - this.nb.w * this.scale) / 2;
     this.ty = 12;
     this.clampPan();
   }
 
   panRange() {
+    if (this.nb.board) return { x: [-Infinity, Infinity], y: [-Infinity, Infinity] };   // no edges
     const cw = this.stage.clientWidth, ch = this.stage.clientHeight, m = 12;
     const pw = this.nb.w * this.scale, ph = this.nb.h * this.scale;
     return {
@@ -1435,6 +1600,14 @@ class Editor {
   }
 
   clampPan() {
+    // Zoomed out further than allowed (an older saved view, or the window grew): zoom back in
+    // around the middle of the screen.
+    const [lo, hi] = this.zoomRange(), s = clamp(this.scale, lo, hi);
+    if (s !== this.scale) {
+      const cx = this.stage.clientWidth / 2, cy = this.stage.clientHeight / 2;
+      this.tx = cx - ((cx - this.tx) / this.scale) * s; this.ty = cy - ((cy - this.ty) / this.scale) * s;
+      this.scale = s;
+    }
     const r = this.panRange();
     this.tx = clamp(this.tx, r.x[0], r.x[1]);
     this.ty = clamp(this.ty, r.y[0], r.y[1]);
@@ -1448,6 +1621,7 @@ class Editor {
   /* The paper moves to the new view at once; the ink canvases, drawn for an earlier view, are
      stretched to match by CSS until render() redraws them sharply for the new view. */
   applyTransform(extra) {
+    if (this.nb.board) this.placeGrid();
     this.viewEl.style.transform = this.slideCss(extra);
     this.pageEl.style.transform = `translate(${this.tx}px,${this.ty}px) scale(${this.scale})`;
     // Neighbours sit one page-width (plus a gap) to each side, at the scroll position they will
@@ -1465,6 +1639,37 @@ class Editor {
     if (v && (v.s !== this.scale || v.tx !== this.tx || v.ty !== this.ty)) this.renderSoon();
   }
 
+  /* The whiteboard's background pattern, drawn by CSS as a repeating tile. The tile only has to be
+     redrawn when the zoom changes; moving the view just slides it (by less than one tile). Zoomed
+     far out, the squares grow by five at a time so they never turn into a grey haze. */
+  placeGrid() {
+    const g = this.grid, tpl = this.page.tpl, nb = this.nb;
+    if (tpl === 'blank') { g.style.display = 'none'; return; }
+    g.style.display = '';
+    let step = (tpl === 'lined' ? nb.spacing * 1.5 : nb.spacing) * this.scale;
+    while (step < 9) step *= 5;
+    const key = tpl + step + this.dark + nb.paper + this.stage.clientWidth + 'x' + this.stage.clientHeight;
+    if (key !== this.gridKey) {
+      this.gridKey = key;
+      const paper = this.dark ? DARK_PAPER : PAPERS[nb.paper] || PAPERS.white, L = paper.line, z = step + 'px';
+      g.style.width = this.stage.clientWidth + 2 * step + 'px';
+      g.style.height = this.stage.clientHeight + 2 * step + 'px';
+      if (tpl === 'dotted') {
+        g.style.backgroundImage = `radial-gradient(circle at 1px 1px, ${paper.dot} 1.1px, transparent 1.6px)`;
+        g.style.backgroundSize = `${z} ${z}`;
+      } else if (tpl === 'lined') {
+        g.style.backgroundImage = `linear-gradient(to bottom, ${L} 1px, transparent 1px)`;
+        g.style.backgroundSize = `100% ${z}`;
+      } else {
+        g.style.backgroundImage = `linear-gradient(to right, ${L} 1px, transparent 1px), linear-gradient(to bottom, ${L} 1px, transparent 1px)`;
+        g.style.backgroundSize = `${z} ${z}`;
+      }
+      g.style.backgroundPosition = tpl === 'dotted' ? '-1px -1px' : '0 0';
+    }
+    const m = (v) => ((v % step) + step) % step - step;      // page 0,0 always falls on a grid line
+    g.style.transform = `translate(${m(this.tx)}px,${m(this.ty)}px)`;
+  }
+
   /* The scroll position a page gets when you turn to it: its top, as far as the zoom allows. */
   newPageTy() {
     const r = this.panRange();
@@ -1472,9 +1677,8 @@ class Editor {
   }
 
   zoomAt(cx, cy, s) {
-    const cw = this.stage.clientWidth, ch = this.stage.clientHeight;
-    const min = Math.min((cw - 24) / this.nb.w, (ch - 24) / this.nb.h) * 0.8;
-    s = clamp(s, min, 8);
+    const [lo, hi] = this.zoomRange();
+    s = clamp(s, lo, hi);
     const px = (cx - this.tx) / this.scale, py = (cy - this.ty) / this.scale;
     this.scale = s; this.tx = cx - px * s; this.ty = cy - py * s;
     this.clampPan(); this.applyTransform();
@@ -1503,6 +1707,49 @@ class Editor {
   stopGlide() {
     if (this.glideRaf) cancelAnimationFrame(this.glideRaf);
     this.glideRaf = 0;
+    if (this.settleTo) {                       // springing back: jump to where it was going
+      const t = this.settleTo;
+      this.settleTo = null;
+      this.scale = t.scale; this.tx = t.tx; this.ty = t.ty;
+      this.applyTransform();
+    }
+  }
+
+  /* Whether the view is pulled past its limits (zoomed out too far, or dragged past an edge). */
+  outOfBounds() {
+    const [lo, hi] = this.zoomRange(), r = this.panRange(), e = 0.5;
+    return this.scale < lo - 1e-6 || this.scale > hi + 1e-6 ||
+      this.tx < r.x[0] - e || this.tx > r.x[1] + e || this.ty < r.y[0] - e || this.ty > r.y[1] + e;
+  }
+
+  /* Springs back from a rubber-band stretch: zooms back to the nearest allowed zoom around the point
+     (cx, cy) of the screen the fingers were on, and back inside the edges. */
+  settle(cx, cy) {
+    this.stopGlide();
+    const from = { scale: this.scale, tx: this.tx, ty: this.ty };
+    const [lo, hi] = this.zoomRange(), s = clamp(this.scale, lo, hi);
+    this.tx = cx - ((cx - this.tx) / this.scale) * s; this.ty = cy - ((cy - this.ty) / this.scale) * s;
+    this.scale = s; this.clampPan();
+    const to = { scale: this.scale, tx: this.tx, ty: this.ty };
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { this.applyTransform(); return; }
+    Object.assign(this, from);
+    this.settleTo = to;
+    // The point of the page under the fingers stays under them while the zoom eases back; any move
+    // needed to get back inside the edges is eased in alongside.
+    const px = (cx - from.tx) / from.scale, py = (cy - from.ty) / from.scale;
+    const fixX = to.tx - (cx - px * to.scale), fixY = to.ty - (cy - py * to.scale);
+    const t0 = performance.now(), dur = 320;
+    const step = (t) => {
+      if (this.settleTo !== to) return;
+      const u = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - u, 3);   // ease out
+      const sc = from.scale * Math.pow(to.scale / from.scale, e);
+      this.scale = sc; this.tx = cx - px * sc + fixX * e; this.ty = cy - py * sc + fixY * e;
+      if (u >= 1) { this.settleTo = null; this.glideRaf = 0; Object.assign(this, to); }
+      else this.glideRaf = requestAnimationFrame(step);
+      this.applyTransform();
+    };
+    this.glideRaf = requestAnimationFrame(step);
   }
 
   /* Redraw sharply once panning / zooming pauses. */
@@ -1552,9 +1799,9 @@ class Editor {
   }
 
   baseFor(page) {
-    const k = this.baseK();
+    const k = this.nb.board ? null : this.baseK();     // a whiteboard's snapshot picks its own size
     let b = this.bases.get(page);
-    if (!b || b.k !== k) {
+    if (!b || (k !== null && b.k !== k)) {
       if (b) this.freeBase(b);
       b = { c: el('canvas', 'inknote-base'), k, dirty: true, bg: null, bgLoading: false };
       this.bases.set(page, b);
@@ -1566,6 +1813,9 @@ class Editor {
   drawBase(page, b) {
     const nb = this.nb, c = b.c;
     b.dirty = false;
+    if (nb.board) { this.drawBoardBase(page, b); return; }
+    b.ox = b.oy = 0; b.box = null;
+    c.style.cssText = '';
     c.width = Math.round(nb.w * b.k); c.height = Math.round(nb.h * b.k);
     const ctx = c.getContext('2d');
     ctx.setTransform(b.k, 0, 0, b.k, 0, 0);
@@ -1582,6 +1832,22 @@ class Editor {
         }, () => {});
       }
     }
+    this.drawContent(ctx, page, null, null, () => this.baseDirty(page, true));
+  }
+
+  /* A whiteboard's snapshot covers just the area that has something on it (plus a margin, so a new
+     stroke nearby can still be added to it), at up to screen resolution. */
+  drawBoardBase(page, b) {
+    const c = b.c, cb = contentBox(page);
+    if (!cb) { c.width = c.height = 0; b.box = null; return; }
+    const m = 200, box = { x0: cb.x0 - m, y0: cb.y0 - m, x1: cb.x1 + m, y1: cb.y1 + m }, w = box.x1 - box.x0, h = box.y1 - box.y0;
+    b.k = Math.round(Math.min(window.devicePixelRatio || 1, Math.sqrt(BASE_PX / (w * h))) * 100) / 100;
+    b.box = box; b.ox = box.x0; b.oy = box.y0;
+    c.width = Math.max(1, Math.round(w * b.k)); c.height = Math.max(1, Math.round(h * b.k));
+    Object.assign(c.style, { left: box.x0 + 'px', top: box.y0 + 'px', width: w + 'px', height: h + 'px' });
+    const ctx = c.getContext('2d');
+    ctx.setTransform(b.k, 0, 0, b.k, -box.x0 * b.k, -box.y0 * b.k);
+    ctx.dark = this.dark;
     this.drawContent(ctx, page, null, null, () => this.baseDirty(page, true));
   }
 
@@ -1621,7 +1887,7 @@ class Editor {
   /* Puts the current page's snapshot under the sharp drawing. */
   showBase() {
     let b = this.bases.get(this.page);
-    if (!b || b.k !== this.baseK()) b = this.baseFor(this.page);
+    if (!b || (!this.nb.board && b.k !== this.baseK())) b = this.baseFor(this.page);
     else if (b.dirty) this.scheduleBases();            // never redraw it in the way of the pencil
     if (b.c.parentNode !== this.pageEl) {
       for (const c of [...this.pageEl.children]) c.remove();
@@ -1650,8 +1916,10 @@ class Editor {
     raw.clearRect(0, 0, this.main.width, this.main.height);
     const ctx = this.ctxOf(this.main);
     ctx.save();
-    ctx.beginPath(); ctx.rect(0, 0, nb.w, nb.h); ctx.clip();
-    drawTemplate(ctx, nb, page);
+    if (!nb.board) {                                   // a whiteboard has no edge, and its grid is the CSS one
+      ctx.beginPath(); ctx.rect(0, 0, nb.w, nb.h); ctx.clip();
+      drawTemplate(ctx, nb, page);
+    }
     if (page.bg) this.drawBg(ctx, page.bg);
     const v = this.rv, W = this.main.width / v.k, H = this.main.height / v.k;   // skip off-screen ink
     const x0 = (-v.mx - v.tx) / v.s, y0 = (-v.my - v.ty) / v.s, x1 = x0 + W / v.s, y1 = y0 + H / v.s;
@@ -1777,7 +2045,7 @@ class Editor {
   }
 
   onDown(e) {
-    if (this.selBar.contains(e.target) || this.inTextEditor(e.target)) return;
+    if (this.selBar.contains(e.target) || this.dock.contains(e.target) || this.inTextEditor(e.target)) return;
     this.stopGlide();
     this.rect = this.stage.getBoundingClientRect();
     // Pencil or mouse down elsewhere finishes typing; fingers just scroll and zoom around it.
@@ -1906,8 +2174,8 @@ class Editor {
     else if (this.sel.size && mod && k === 'c') this.copySel();
     else if (this.sel.size && mod && k === 'x') { this.copySel(); this.deleteSel(); }
     else if (this.sel.size && (k === 'delete' || k === 'backspace')) this.deleteSel();
-    else if (!mod && !this.sel.size && (k === 'arrowright' || k === 'pagedown')) this.goTo(this.pageIndex + 1, 1);
-    else if (!mod && !this.sel.size && (k === 'arrowleft' || k === 'pageup')) this.goTo(this.pageIndex - 1, -1);
+    else if (!mod && !this.sel.size && !this.nb.board && (k === 'arrowright' || k === 'pagedown')) this.goTo(this.pageIndex + 1, 1);
+    else if (!mod && !this.sel.size && !this.nb.board && (k === 'arrowleft' || k === 'pageup')) this.goTo(this.pageIndex - 1, -1);
     else done = false;
     if (done) { e.preventDefault(); e.stopPropagation(); }
   }
@@ -1940,7 +2208,7 @@ class Editor {
     this.gesture = {
       n: this.touches.size, cx: c.x, cy: c.y, d: c.d,
       scale: this.scale, tx: this.tx, ty: this.ty,
-      mode: two ? 'pinch' : pinched ? 'pan' : 'undecided', swipe: 0,
+      mode: two ? 'pinch' : pinched ? 'pan' : 'undecided', swipe: 0, lastX: c.x, lastY: c.y,
       pinched: !!pinched || two,
       armed: false,
       t0: old ? old.t0 : performance.now(),
@@ -1966,13 +2234,15 @@ class Editor {
         g.armed = true; g.cx = c.x; g.cy = c.y; g.d = c.d;
         return;
       }
-      const cw = this.stage.clientWidth, ch = this.stage.clientHeight;
-      const min = Math.min((cw - 24) / this.nb.w, (ch - 24) / this.nb.h) * 0.8;
-      const s = clamp(g.scale * (c.d / g.d), min, 8);
+      // Past the zoom limits the page resists, then springs back when the fingers lift.
+      const [lo, hi] = this.zoomRange(), raw = g.scale * (c.d / g.d);
+      const s = raw < lo ? lo * Math.exp(-stretch(Math.log(lo / raw), 0.35)) : raw > hi ? hi * Math.exp(stretch(Math.log(raw / hi), 0.35)) : raw;
       this.scale = s;
-      this.tx = c.x - ((g.cx - g.tx) / g.scale) * s;
-      this.ty = c.y - ((g.cy - g.ty) / g.scale) * s;
-      this.clampPan(); this.applyTransform();
+      g.lastX = c.x; g.lastY = c.y;
+      const r = this.panRange(), cw = this.stage.clientWidth, ch = this.stage.clientHeight;
+      this.tx = rubber(c.x - ((g.cx - g.tx) / g.scale) * s, r.x[0], r.x[1], cw);
+      this.ty = rubber(c.y - ((g.cy - g.ty) / g.scale) * s, r.y[0], r.y[1], ch);
+      this.applyTransform();
       return;
     }
     let dx = c.x - g.cx, dy = c.y - g.cy;
@@ -1994,8 +2264,12 @@ class Editor {
       if (g.mode === 'pan') { g.cx = c.x; g.cy = c.y; dx = dy = 0; }
     }
     if (g.mode === 'pan') {
-      this.tx = g.tx + dx; this.ty = g.ty + dy;
-      this.clampPan(); this.applyTransform();
+      // Dragged past an edge, the page stretches away from it and springs back on release.
+      const r = this.panRange();
+      this.tx = rubber(g.tx + dx, r.x[0], r.x[1], this.stage.clientWidth);
+      this.ty = rubber(g.ty + dy, r.y[0], r.y[1], this.stage.clientHeight);
+      g.lastX = c.x; g.lastY = c.y;
+      this.applyTransform();
       // Finger speed (px per ms, smoothed) so the page can keep gliding after the finger lifts.
       const now = performance.now();
       if (g.pt) {
@@ -2022,8 +2296,12 @@ class Editor {
     const g = this.gesture;
     this.gesture = null;
     this.hint.style.opacity = '0';
-    // A one-finger scroll that was still moving when the finger lifted keeps gliding.
-    if (g && !cancel && g.mode === 'pan' && !g.pinched && g.pt && performance.now() - g.pt < 80) this.glide(g.pvx || 0, g.pvy || 0);
+    if (cancel && this.outOfBounds()) { this.clampPan(); this.applyTransform(); }   // the pencil needs a still page
+    // Stretched past an edge or a zoom limit: spring back. Otherwise a one-finger scroll that was
+    // still moving when the finger lifted keeps gliding.
+    if (g && !cancel && g.mode !== 'swipe' && this.outOfBounds()) {
+      this.settle(g.lastX !== undefined ? g.lastX : this.stage.clientWidth / 2, g.lastY !== undefined ? g.lastY : this.stage.clientHeight / 2);
+    } else if (g && !cancel && g.mode === 'pan' && !g.pinched && g.pt && performance.now() - g.pt < 80) this.glide(g.pvx || 0, g.pvy || 0);
     if (!g || g.mode !== 'swipe') return;
     const dx = cancel ? 0 : g.swipe, last = this.pageIndex === this.nb.pages.length - 1, v = g.vx || 0;
     // A long drag or a quick flick turns the page.
@@ -2464,8 +2742,9 @@ class Editor {
     // Drop the copy in the middle of what is currently visible.
     let b = null;
     for (const s of clip) { const q = boxOf(s); b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : Object.assign({}, q); }
-    const vx = clamp((this.stage.clientWidth / 2 - this.tx) / this.scale, 0, this.nb.w);
-    const vy = clamp((this.stage.clientHeight / 2 - this.ty) / this.scale, 0, this.nb.h);
+    const big = this.nb.board ? Infinity : 1;           // on a page, keep it on the paper
+    const vx = clamp((this.stage.clientWidth / 2 - this.tx) / this.scale, 0, this.nb.w * big);
+    const vy = clamp((this.stage.clientHeight / 2 - this.ty) / this.scale, 0, this.nb.h * big);
     this.pasteStrokes(clip, vx - (b.x0 + b.x1) / 2, vy - (b.y0 + b.y1) / 2);
   }
 
@@ -2554,9 +2833,10 @@ class Editor {
   changed(added) {
     this.host.changed();
     const b = added && this.bases.get(this.page);
-    if (b && !b.dirty && b.c.width) {
+    const fits = (q) => !b.box || (q.x0 >= b.box.x0 && q.y0 >= b.box.y0 && q.x1 <= b.box.x1 && q.y1 <= b.box.y1);
+    if (b && !b.dirty && b.c.width && fits(strokeBox(added))) {
       const ctx = b.c.getContext('2d');
-      ctx.setTransform(b.k, 0, 0, b.k, 0, 0); ctx.dark = this.dark;
+      ctx.setTransform(b.k, 0, 0, b.k, -b.ox * b.k, -b.oy * b.k); ctx.dark = this.dark;
       drawStroke(ctx, added);
     } else this.baseDirty(this.page);
     this.refreshState();
@@ -3052,8 +3332,10 @@ class Editor {
   textAt(x, y) {
     const hit = this.textHit(x, y);
     if (hit) { this.openText(hit); return; }
-    const p = this.prefs, size = p.textSize, nb = this.nb, x0 = clamp(x, 4, nb.w - 64);
-    this.openText({ k: 'text', x: r2(x0 - TEXT_PAD), y: r2(y - size * 0.8 - TEXT_PAD), w: r2(clamp(nb.w - x0 - 16, 60, 320)), size, c: p.penColor, text: '', rot: 0 });
+    const p = this.prefs, size = p.textSize, nb = this.nb;
+    // On a page the box stops at the paper's right edge; on a whiteboard, at the screen's.
+    const right = nb.board ? (this.stage.clientWidth - this.tx) / this.scale : nb.w, x0 = nb.board ? x : clamp(x, 4, nb.w - 64);
+    this.openText({ k: 'text', x: r2(x0 - TEXT_PAD), y: r2(y - size * 0.8 - TEXT_PAD), w: r2(clamp(right - x0 - 16, 60, 320)), size, c: p.penColor, text: '', rot: 0 });
   }
 
   openText(orig) {
@@ -3201,10 +3483,13 @@ class Editor {
       if (!im) return;
       w = im.naturalWidth; h = im.naturalHeight;
     }
-    const nb = this.nb, k = Math.min(0.75, (nb.w * 0.6) / w, (nb.h * 0.45) / h);   // 0.75: 96 dpi pixels to points
+    // At most 0.75 (96 dpi pixels to points), and on a page, a good part of the page; on a whiteboard,
+    // a good part of the screen.
+    const nb = this.nb, aw = nb.board ? this.stage.clientWidth / this.scale : nb.w, ah = nb.board ? this.stage.clientHeight / this.scale : nb.h;
+    const k = Math.min(0.75, (aw * 0.6) / w, (ah * 0.45) / h);
     const iw = r2(w * k), ih = r2(h * k);
-    const cx = clamp((this.stage.clientWidth / 2 - this.tx) / this.scale, iw / 2, nb.w - iw / 2);
-    const cy = clamp((this.stage.clientHeight / 2 - this.ty) / this.scale, ih / 2, nb.h - ih / 2);
+    let cx = (this.stage.clientWidth / 2 - this.tx) / this.scale, cy = (this.stage.clientHeight / 2 - this.ty) / this.scale;
+    if (!nb.board) { cx = clamp(cx, iw / 2, nb.w - iw / 2); cy = clamp(cy, ih / 2, nb.h - ih / 2); }
     const it = { k: 'img', x: r2(cx - iw / 2), y: r2(cy - ih / 2), w: iw, h: ih, src, rot: 0 };
     this.closeText();
     this.pushHistory();
@@ -3217,9 +3502,28 @@ class Editor {
 
   /* ---------------- export ---------------- */
 
+  /* A whiteboard as one ordinary page, just big enough for everything on it, for exporting. Its edges
+     are on the grid, so the squares line up as they do on screen. */
+  boardSheet() {
+    const nb = this.nb, src = this.page, s = nb.spacing, m = 24;
+    const b = contentBox(src) || { x0: 0, y0: 0, x1: nb.w, y1: nb.h };
+    const x0 = Math.floor((b.x0 - m) / s) * s, y0 = Math.floor((b.y0 - m) / (3 * s)) * 3 * s;
+    const w = Math.ceil((b.x1 + m - x0) / s) * s, h = Math.ceil((b.y1 + m - y0) / (3 * s)) * 3 * s;
+    const page = {
+      id: src.id, tpl: src.tpl,
+      strokes: src.strokes.map((st) => {
+        const q = st.p.slice();
+        for (let i = 0; i < q.length; i += 3) { q[i] = r2(q[i] - x0); q[i + 1] = r2(q[i + 1] - y0); }
+        return Object.assign({}, st, { p: q });
+      }),
+    };
+    if (src.items) page.items = src.items.map((it) => Object.assign({}, it, { x: r2(it.x - x0), y: r2(it.y - y0) }));
+    return Object.assign({}, nb, { board: false, w, h, pages: [page] });
+  }
+
   async exportPdf(list) {
-    const nb = this.nb;
-    list = list && list.length ? list : nb.pages.map((_, i) => i);
+    const nb = this.nb.board ? this.boardSheet() : this.nb;
+    list = !this.nb.board && list && list.length ? list : nb.pages.map((_, i) => i);
     try {
       const images = new Map();
       if (list.some((i) => nb.pages[i].bg)) this.host.notice('Exporting…');
@@ -3247,7 +3551,8 @@ class Editor {
 
   async exportPng() {
     try {
-      const nb = this.nb, k = 3, c = document.createElement('canvas'), page = this.page;
+      const nb = this.nb.board ? this.boardSheet() : this.nb, page = nb.pages[this.nb.board ? 0 : this.pageIndex];
+      const k = Math.min(3, Math.sqrt(16e6 / (nb.w * nb.h))), c = document.createElement('canvas');   // iPad's largest canvas
       c.width = Math.round(nb.w * k); c.height = Math.round(nb.h * k);
       const ctx = c.getContext('2d');
       ctx.scale(k, k);
@@ -3260,7 +3565,7 @@ class Editor {
       for (const it of page.items || []) if (it.k === 'img') await this.loadImage(it.src);
       this.drawContent(ctx, page);
       const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
-      await this.host.saveFile(` - page ${this.pageIndex + 1}.png`, await blob.arrayBuffer(), 'image/png');
+      await this.host.saveFile(this.nb.board ? '.png' : ` - page ${this.pageIndex + 1}.png`, await blob.arrayBuffer(), 'image/png');
     } catch (e) { console.error(e); this.host.notice('PNG export failed: ' + e.message); }
   }
 }
@@ -3355,22 +3660,33 @@ class ConfirmModal extends obsidian.Modal {
 }
 
 class NewNotebookModal extends obsidian.Modal {
-  constructor(app, plugin, folder) { super(app); this.plugin = plugin; this.folder = folder; }
+  constructor(app, plugin, folder, board) { super(app); this.plugin = plugin; this.folder = folder; this.board = !!board; }
   onOpen() {
     const s = this.plugin.settings;
-    let name = 'Untitled notebook', template = s.template, landscape = s.landscape;
-    const submit = () => { this.close(); this.plugin.createNotebook(this.folder, name, { template, landscape }); };
-    this.titleEl.setText('New notebook');
+    let board = this.board, name = board ? 'Untitled whiteboard' : 'Untitled notebook', template = s.template, landscape = s.landscape;
+    let named = false, nameInput = null, orient = null;
+    const submit = () => { this.close(); this.plugin.createNotebook(this.folder, name, { template, landscape, board }); };
+    this.titleEl.setText(board ? 'New whiteboard' : 'New notebook');
+    new obsidian.Setting(this.contentEl).setName('Kind')
+      .setDesc('A notebook has pages; a whiteboard is one page with no edges.')
+      .addDropdown((d) => d.addOptions({ nb: 'Notebook', board: 'Whiteboard' }).setValue(board ? 'board' : 'nb').onChange((v) => {
+        board = v === 'board';
+        this.titleEl.setText(board ? 'New whiteboard' : 'New notebook');
+        if (!named && nameInput) { name = board ? 'Untitled whiteboard' : 'Untitled notebook'; nameInput.setValue(name); }
+        if (orient) orient.settingEl.style.display = board ? 'none' : '';
+      }));
     new obsidian.Setting(this.contentEl).setName('Name').setDesc('Created in: ' + (this.folder.path === '/' ? 'vault root' : this.folder.path))
       .addText((t) => {
-        t.setValue(name).onChange((v) => { name = v; });
+        nameInput = t;
+        t.setValue(name).onChange((v) => { name = v; named = true; });
         t.inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
         setTimeout(() => { t.inputEl.focus(); t.inputEl.select(); }, 0);
       });
     new obsidian.Setting(this.contentEl).setName('Page style')
       .addDropdown((d) => d.addOptions(TEMPLATES).setValue(template).onChange((v) => { template = v; }));
-    new obsidian.Setting(this.contentEl).setName('Orientation')
+    orient = new obsidian.Setting(this.contentEl).setName('Orientation')
       .addDropdown((d) => d.addOptions({ p: 'Portrait', l: 'Landscape' }).setValue(landscape ? 'l' : 'p').onChange((v) => { landscape = v === 'l'; }));
+    if (board) orient.settingEl.style.display = 'none';
     new obsidian.Setting(this.contentEl).addButton((b) => b.setButtonText('Create').setCta().onClick(submit));
   }
   onClose() { this.contentEl.empty(); }
@@ -3563,9 +3879,11 @@ class InknotePlugin extends obsidian.Plugin {
     }
     this.addRibbonIcon('pencil', 'New ink notebook', () => this.promptNew());
     this.addCommand({ id: 'new-notebook', name: 'New notebook', callback: () => this.promptNew() });
+    this.addCommand({ id: 'new-whiteboard', name: 'New whiteboard', callback: () => this.promptNew(null, true) });
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (file instanceof obsidian.TFolder) {
         menu.addItem((i) => i.setTitle('New ink notebook').setIcon('pencil').onClick(() => this.promptNew(file)));
+        menu.addItem((i) => i.setTitle('New ink whiteboard').setIcon('presentation').onClick(() => this.promptNew(file, true)));
       }
     }));
     this.addSettingTab(new InknoteSettingTab(this.app, this));
@@ -3607,12 +3925,12 @@ class InknotePlugin extends obsidian.Plugin {
     this.saveSettingsSoon();
   }
 
-  promptNew(folder) {
+  promptNew(folder, board) {
     if (!folder) {
       const active = this.app.workspace.getActiveFile();
       folder = this.app.fileManager.getNewFileParent(active ? active.path : '');
     }
-    new NewNotebookModal(this.app, this, folder).open();
+    new NewNotebookModal(this.app, this, folder, board).open();
   }
 
   async createNotebook(folder, name, opts) {
