@@ -25,12 +25,13 @@ enable it. If buggy, install BRAT and paste this repo link into it.
   long-press / right-click a folder → "New ink notebook".
 - **Floating tools:** undo, redo, pen, highlighter, eraser, lasso, text, colour and size sit in one
   floating bar. Drag it by its ⠿ handle to anywhere on the screen; drop it against the left or right
-  edge and it stands up as a column. It stays where you left it.
+  edge and it stands up as a column. It stays where you left it. The « button at its end folds it
+  up to just the tool in hand; tap that tool to open it again.
 - **Pencil draws, fingers navigate.** One finger scrolls a zoomed page, two fingers pinch-zoom.
   You can't zoom out past the page's width: pull further and it stretches, then springs back.
   (Finger drawing can be turned on in the gear menu.)
-- **Tools:** pen, highlighter, eraser, lasso and text, in the floating bar, with the colour and
-  three sizes beside them. Tap the colour dot for more colours or a custom one.
+- **Tools:** pen, highlighter, eraser, lasso and text, in the floating bar, with the colour and size
+  beside them. Tap the colour dot for more colours or a custom one, and the size dot for a slider.
 - **Erase:** the eraser has two modes. **Precise** rubs out only the ink under the circle;
   **Stroke** removes every stroke it touches. You can also scribble back and forth over ink with
   the pen.
@@ -89,7 +90,7 @@ Turn on **Dark page** in the gear menu to show pages dark with light ink.
 ## Settings
 
 The gear button holds the page style (squared, lined, dotted or blank), grid size, white or cream
-paper, dark pages, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
+paper, dark pages, the toolbar colour, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
 for new notebooks, stroke smoothing and pressure are in Settings → Inknote.
 
 ## Licence

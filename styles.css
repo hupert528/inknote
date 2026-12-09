@@ -198,13 +198,13 @@
 
 .inknote-root button:focus-visible,
 .inknote-root .inknote-swatch:focus-visible {
-  outline: 2px solid var(--interactive-accent, #6d5ae6);
+  outline: 2px solid var(--inknote-accent, var(--interactive-accent, #6d5ae6));
   outline-offset: 2px;
 }
 
 .inknote-root button.inknote-btn.is-active {
-  background: var(--interactive-accent, #6d5ae6);
-  color: var(--text-on-accent, #fff);
+  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+  color: var(--inknote-on-accent, var(--text-on-accent, #fff));
 }
 
 .inknote-root button.inknote-btn:disabled {
@@ -232,7 +232,7 @@
 }
 
 .inknote-root .inknote-swatch.is-active {
-  box-shadow: 0 0 0 2px var(--interactive-accent, #6d5ae6);
+  box-shadow: 0 0 0 2px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
 }
 
 .inknote-root .inknote-custom {
@@ -268,8 +268,8 @@
 }
 
 .inknote-root button.inknote-seg.is-active {
-  background: var(--interactive-accent, #6d5ae6);
-  color: var(--text-on-accent, #fff);
+  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+  color: var(--inknote-on-accent, var(--text-on-accent, #fff));
 }
 
 .inknote-root button.inknote-pagelabel {
@@ -368,8 +368,8 @@
   transform: translateY(-50%);
   padding: 8px 14px;
   border-radius: 18px;
-  background: var(--interactive-accent, #6d5ae6);
-  color: var(--text-on-accent, #fff);
+  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+  color: var(--inknote-on-accent, var(--text-on-accent, #fff));
   font-size: 13px;
   opacity: 0;
   pointer-events: none;
@@ -450,11 +450,11 @@
 }
 
 .inknote-tile.is-current .inknote-thumb {
-  box-shadow: 0 0 0 3px var(--interactive-accent, #6d5ae6);
+  box-shadow: 0 0 0 3px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
 }
 
 .inknote-tile.is-picked .inknote-thumb {
-  box-shadow: 0 0 0 3px var(--interactive-accent, #6d5ae6);
+  box-shadow: 0 0 0 3px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
   opacity: 0.85;
 }
 
@@ -478,7 +478,7 @@
 }
 
 .inknote-tile.is-picked .inknote-check {
-  background: var(--interactive-accent, #6d5ae6);
+  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
 }
 
 .inknote-tile.is-picked .inknote-check::after {
@@ -517,7 +517,7 @@
   margin: 0;
   border: none;
   border-radius: 0;
-  outline: 1.5px dashed var(--interactive-accent, #6d5ae6);
+  outline: 1.5px dashed var(--inknote-accent, var(--interactive-accent, #6d5ae6));
   outline-offset: 0;
   background: rgba(255, 255, 255, 0.35);
   box-shadow: none;
@@ -737,4 +737,126 @@
 
 .inknote-root.is-dark-page textarea.inknote-textedit {
   background: rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- folding up the floating tools ---------- */
+
+.inknote-root button.inknote-dockmini {
+  display: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--ink, transparent);
+  color: var(--text-normal, #222);
+}
+
+.inknote-dock.is-min {
+  padding: 4px;
+  gap: 2px;
+}
+
+.inknote-dock.is-min > :not(.inknote-dockgrip):not(.inknote-dockmini) {
+  display: none;
+}
+
+.inknote-dock.is-min button.inknote-dockmini {
+  display: flex;
+}
+
+.inknote-dock.is-vertical .inknote-dockend svg {
+  transform: rotate(90deg);
+}
+
+/* ---------- size slider ---------- */
+
+.inknote-root button.inknote-size .inknote-dot {
+  max-width: 22px;
+  max-height: 22px;
+}
+
+.inknote-sizepop {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--background-primary, #fff);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  touch-action: none;
+}
+
+/* A wide track so it is easy to grab with a finger; the visible bar is the middle of it. */
+.inknote-slider {
+  position: relative;
+  width: 200px;
+  height: 36px;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.inknote-slider::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 16px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--background-modifier-border, #dcdce0);
+}
+
+.inknote-sliderfill {
+  position: absolute;
+  left: 0;
+  top: 16px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+}
+
+.inknote-sliderthumb {
+  position: absolute;
+  top: 7px;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 2px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+}
+
+.inknote-slider:focus-visible .inknote-sliderthumb {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 4px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+}
+
+.inknote-sizeval {
+  min-width: 46px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal, #222);
+}
+
+/* ---------- toolbar colour ---------- */
+
+.inknote-poptitle {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #666);
+}
+
+/* "Obsidian's colour": the theme accent, marked with a small ring inside. */
+.inknote-root .inknote-themeswatch {
+  position: relative;
+}
+
+.inknote-root .inknote-themeswatch::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
 }
