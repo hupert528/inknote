@@ -1776,7 +1776,9 @@ class Editor {
     const cw = this.stage.clientWidth, ch = this.stage.clientHeight, m = 12;
     const pw = this.nb.w * this.scale, ph = this.nb.h * this.scale;
     return {
-      x: pw + 2 * m <= cw ? [(cw - pw) / 2, (cw - pw) / 2] : [cw - pw - m, m],
+      // A page no wider than the screen sits still in the middle (in full screen it fills all but a
+      // few pixels, and letting it slide by those made a sideways swipe scroll instead of turning).
+      x: pw <= cw ? [(cw - pw) / 2, (cw - pw) / 2] : [cw - pw - m, m],
       y: ph + 2 * m <= ch ? [(ch - ph) / 2, (ch - ph) / 2] : [ch - ph - m, m],
     };
   }
@@ -2448,8 +2450,10 @@ class Editor {
     if (g.mode === 'pan') {
       // Dragged past an edge, the page stretches away from it and springs back on release.
       const r = this.panRange();
-      this.tx = rubber(g.tx + dx, r.x[0], r.x[1], this.stage.clientWidth);
-      this.ty = rubber(g.ty + dy, r.y[0], r.y[1], this.stage.clientHeight);
+      // A direction the page can't scroll in at all stays put, so a slightly slanted scroll doesn't
+      // make the page wobble from side to side.
+      this.tx = r.x[0] === r.x[1] ? r.x[0] : rubber(g.tx + dx, r.x[0], r.x[1], this.stage.clientWidth);
+      this.ty = r.y[0] === r.y[1] ? r.y[0] : rubber(g.ty + dy, r.y[0], r.y[1], this.stage.clientHeight);
       g.lastX = c.x; g.lastY = c.y;
       this.applyTransform();
       // Finger speed (px per ms, smoothed) so the page can keep gliding after the finger lifts.
