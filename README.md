@@ -60,10 +60,12 @@ enable it. If buggy, install BRAT and paste this repo link into it.
 
 - **Turn pages** by swiping sideways with a finger, with the arrows beside the page number, or with
   the arrow keys. Swipe on the last page to create a new one.
-- **All pages:** tap the page number for thumbnails of every page. Tap one to open it, drag it by
-  its ⠿ handle to reorder, or tap **Select** to export or delete several.
-- **Bookmarks:** the bookmark button marks the current page. In All pages, bookmarked pages have a
-  red ribbon (tap a ribbon to add or remove one) and **Bookmarks** shows only those pages.
+- **Pages sidebar:** tap the page number for thumbnails of every page beside the page. Tap one to
+  open it, hold it (or drag it with the mouse) to move it, and tap ⌄ under a page to insert, copy,
+  paste, duplicate, move, export, clear or delete it. **All pages ⌄** at the top switches to
+  bookmarked pages only, or to selecting several pages to export or delete together.
+- **Bookmarks:** the bookmark button marks the current page. In the sidebar, bookmarked pages have a
+  red flag (tap a flag to add or remove one).
 - **Picks up where you left off:** each notebook reopens on the page, zoom and position you left.
 
 ## Whiteboards
@@ -94,10 +96,13 @@ Turn on **Dark page** in the gear menu to show pages dark with light ink.
 
 ## Settings
 
-The gear button holds the page style (squared, lined, dotted or blank), grid size, white or cream
-paper, dark pages, the toolbar colour, and the pencil options (draw with finger, scribble to erase, hold to straighten). Defaults
+The gear button holds the page style (squared, lined, dotted or blank), line spacing, white or cream
+paper, dark pages, the toolbar colour, and the pencil options (draw with finger, scribble to erase,
+hold to straighten). Defaults
 for new notebooks, stroke smoothing and pressure are in Settings → Inknote.
 
 ## Licence
 
-MIT
+MIT. The pages sidebar and the look of the menus are adapted from
+[HandNote](https://github.com/Pilgrimagecoding/obsidian-handnote-public) (MIT, © 2026 Yanzhe Shao);
+their licence is at the top of `main.js`.
