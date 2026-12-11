@@ -103,6 +103,4 @@ for new notebooks, stroke smoothing and pressure are in Settings → Inknote.
 
 ## Licence
 
-MIT. The pages sidebar and the look of the menus are adapted from
-[HandNote](https://github.com/Pilgrimagecoding/obsidian-handnote-public) (MIT, © 2026 Yanzhe Shao);
-their licence is at the top of `main.js`.
+MIT.
