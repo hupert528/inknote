@@ -8,11 +8,18 @@ Notes are stored locally and/or on any cloud you want.
 In Obsidian, open Settings → Community plugins → Browse, search for **Inknote**, install it and
 enable it. If buggy, install BRAT and paste this repo link into it.
 
+## How to use
+
+ **New notebook:** click the pencil icon in the left ribbon, the command "Inknote: New notebook", or
+  long-press / right-click a folder → "New ink notebook".
+
+
+
 
 ## Why Inknote
 
 - **On your device.** Notebooks are `.inknote` files in your vault. No account, no server, works
-  offline. They sync with whatever you use for the rest of your vault.
+  offline. Syncs with any cloud.
   
 - **Lightweight.** The whole plugin is about 160 KB with no dependencies. Actual good note apps
   occupy suspicious amounts of storage even with no notes written down.
@@ -21,8 +28,6 @@ enable it. If buggy, install BRAT and paste this repo link into it.
 
 ## Writing
 
-- **New notebook:** the pencil icon in the left ribbon, the command "Inknote: New notebook", or
-  long-press / right-click a folder → "New ink notebook".
 - **Floating tools:** undo, redo, pen, highlighter, eraser, lasso, text, colour and size sit in one
   floating bar. Drag it by its ⠿ handle to anywhere on the screen; drop it against the left or right
   edge and it stands up as a column. It stays where you left it. The « button at its end folds it
