@@ -1,5 +1,30 @@
 'use strict';
 /* Inknote — handwritten notebooks for Obsidian. Plain JS, no dependencies, no build step. */
+
+/* The pages sidebar and the style of the menus and the settings card are adapted from HandNote
+   (https://github.com/Pilgrimagecoding/obsidian-handnote-public), under this licence:
+
+   MIT License
+
+   Copyright (c) 2026 Yanzhe Shao
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE. */
 const obsidian = require('obsidian');
 
 /* ------------------------------------------------------------------ */
@@ -95,6 +120,16 @@ function onTap(target, fn) {
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+
+/* A copied page, kept while Obsidian is open so it can be pasted into any notebook. Strokes and
+   items are never changed in place, so copying the lists is a full copy. */
+let pageClip = null;
+function copyPage(page) {
+  const q = Object.assign({}, page, { id: uid(), strokes: page.strokes.slice() });
+  if (page.items) q.items = page.items.slice();
+  delete q.mark;
+  return q;
+}
 const r2 = (v) => Math.round(v * 100) / 100;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 /* Rubber band: past the edge at lo / hi, a value moves less and less the further it is pulled (the
@@ -1092,24 +1127,44 @@ class Editor {
     // If the app is put away mid-stroke the pencil-up may never arrive; start clean when it returns.
     this.onHide = () => { if (document.hidden) this.resetInput(); };
     document.addEventListener('visibilitychange', this.onHide);
-    // While the pencil is writing, no other touch anywhere on screen may do anything. A palm resting
-    // on the toolbar or on Obsidian's own bars could otherwise start a scroll or swipe there, and
-    // iPadOS then cancels every touch in progress — including the pencil, ending the stroke.
     this.guard = (e) => { if (this.act && !this.act.touch && e.cancelable) e.preventDefault(); };
-    document.addEventListener('touchstart', this.guard, { passive: false, capture: true });
-    document.addEventListener('touchmove', this.guard, { passive: false, capture: true });
+  }
+
+  /* While the pencil is writing, no other touch anywhere on screen may do anything. A palm resting
+     on the toolbar or on Obsidian's own bars could otherwise start a scroll or swipe there, and
+     iPadOS then cancels every touch in progress — including the pencil, ending the stroke.
+     A screen-wide touch listener makes every scroll in Obsidian wait for it, though, so it is only
+     there while the pencil is writing or hovering, and for a few seconds after. */
+  armGuard() {
+    if (!this.guardOn) {
+      this.guardOn = true;
+      document.addEventListener('touchstart', this.guard, { passive: false, capture: true });
+      document.addEventListener('touchmove', this.guard, { passive: false, capture: true });
+    }
+    clearTimeout(this.guardTimer);
+    this.guardTimer = setTimeout(() => {
+      if (this.act && !this.act.touch) this.armGuard();        // still writing: check again later
+      else this.disarmGuard();
+    }, 3000);
+  }
+
+  disarmGuard() {
+    clearTimeout(this.guardTimer);
+    if (!this.guardOn) return;
+    this.guardOn = false;
+    document.removeEventListener('touchstart', this.guard, true);
+    document.removeEventListener('touchmove', this.guard, true);
   }
 
   destroy() {
     this.stopGlide();
     this.ro.disconnect();
     document.removeEventListener('visibilitychange', this.onHide);
-    document.removeEventListener('touchstart', this.guard, true);
-    document.removeEventListener('touchmove', this.guard, true);
+    this.disarmGuard();
     this.closeText(true);
     clearTimeout(this.baseTimer); this.dropBases();
     for (const e of this.imgs.values()) if (e.url) URL.revokeObjectURL(e.url);
-    this.closeColors();
+    this.closePops();
     this.closeOverview();
     clearTimeout(this.resTimer); clearTimeout(this.bgTimer);
     if (this.bgTask) try { this.bgTask.cancel(); } catch (e) { /* already finished */ }
@@ -1162,7 +1217,7 @@ class Editor {
 
     const g2 = el('div', 'inknote-group', left);
     this.pasteBtn = this.btn(g2, 'clipboard-paste|clipboard', 'Paste', () => this.paste());
-    this.btn(g2, 'image-plus|image', 'Insert picture', (e) => this.host.menu([
+    this.btn(g2, 'image-plus|image', 'Insert picture', (e) => this.menu([
       { title: 'Photo or file from this device…', icon: 'camera', click: () => this.pickDeviceImage() },
       { title: 'Picture from the vault…', icon: 'image', click: () => this.pickVaultImage() },
     ], e));
@@ -1171,11 +1226,11 @@ class Editor {
     this.prevBtn = this.btn(g3, 'chevron-left', 'Previous page', () => this.goTo(this.pageIndex - 1, -1));
     this.pageLabel = el('button', 'inknote-pagelabel', g3);
     this.pageLabel.title = 'All pages';
-    onTap(this.pageLabel, () => this.openOverview());
+    onTap(this.pageLabel, () => this.toggleOverview());
     this.nextBtn = this.btn(g3, 'chevron-right', 'Next page', () => this.goTo(this.pageIndex + 1, 1));
     this.markBtn = this.btn(g3, 'bookmark', 'Bookmark this page', () => this.toggleMark(this.page));
     this.btn(g3, 'plus', 'Add page', () => this.addPage());
-    this.btn(g3, 'layout-dashboard|layout-grid', 'All pages', () => this.openOverview());
+    this.btn(g3, 'layout-dashboard|layout-grid', 'All pages', () => this.toggleOverview());
     const g4 = el('div', 'inknote-group', right);
     this.focusBtn = this.btn(g4, 'maximize-2|maximize|expand', 'Full screen writing', () => this.setFocus(!this.focusMode));
     this.gearBtn = this.btn(g4, 'settings|settings-2', 'Settings: page style and pencil options', (e) => this.settingsMenu(e));
@@ -1385,7 +1440,7 @@ class Editor {
   }
 
   /* Closes any popup of the floating tools (colours, size, toolbar colour). */
-  closePops() { this.closeColors(); this.closeSize(); this.closeUiColors(); }
+  closePops() { this.closeColors(); this.closeSize(); this.closeUiColors(); this.closeMenu(); }
 
   /* Puts a popup next to the floating tools: beside a column (on the side with more room), else
      below the row, or above it when the row is low on the screen. Tapping anywhere else closes it. */
@@ -1515,6 +1570,7 @@ class Editor {
     (on ? document.body : this.home).appendChild(this.root);
     this.root.classList.toggle('is-focus', on);
     this.root.classList.remove('is-open');
+    this.placeOverview();
     this.focusBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen writing');
     this.focusBtn.title = this.focusBtn.getAttribute('aria-label');
     this.host.setIcon(this.focusBtn, on ? 'minimize-2|minimize|shrink' : 'maximize-2|maximize|expand');
@@ -1596,13 +1652,15 @@ class Editor {
     const marked = !!this.page.mark;
     this.markBtn.classList.toggle('is-marked', marked);
     this.markBtn.setAttribute('aria-label', marked ? 'Remove bookmark from this page' : 'Bookmark this page');
+    this.psCurrent();
   }
 
   /* Bookmarks mark pages; they show as red ribbons in All pages, which can list only them. */
   toggleMark(page) {
     if (page.mark) delete page.mark; else page.mark = true;
     this.changed();
-    if (page === this.page && page.mark && !this.ov) this.host.notice('Page bookmarked — All pages shows it with a red ribbon');
+    if (this.ov) this.buildOverview();
+    else if (page === this.page && page.mark) this.host.notice('Page bookmarked — All pages shows it with a red flag');
   }
 
   setTool(tool) {
@@ -1625,30 +1683,158 @@ class Editor {
     this.refreshToolbar();
   }
 
-  /* Gear button: everything that is a setting — how the page looks and how the pencil behaves. */
+  /* ---------------- menus ---------------- */
+
+  /* A list of actions in a rounded card by the button that opened it (HandNote's menu style).
+     items: { title, icon, click, checked, danger, confirm, disabled } or '-' for a divider. A row with
+     `confirm` asks once more ("Tap again to delete") before it acts. Tapping the same button again,
+     anywhere else, or Escape closes it. */
+  menu(items, at) {
+    const anchor = this.anchorOf(at);
+    if (this.menuPop && this.menuPop.anchor === anchor) { this.closeMenu(); return; }
+    this.closePops();
+    const pop = this.popover('inknote-menu', anchor);
+    pop.setAttribute('role', 'menu');
+    const checks = items.some((it) => it !== '-' && it.checked !== undefined);
+    for (const it of items) {
+      if (it === '-') { el('div', 'inknote-menusep', pop); continue; }
+      const b = el('button', 'inknote-menurow' + (it.danger ? ' is-danger' : ''), pop);
+      b.setAttribute('role', checks && it.checked !== undefined ? 'menuitemradio' : 'menuitem');
+      if (it.checked !== undefined) b.setAttribute('aria-checked', String(!!it.checked));
+      b.disabled = !!it.disabled;
+      const ic = el('span', 'inknote-menuicon', b);
+      if (it.icon) this.host.setIcon(ic, it.icon);
+      else if (it.checked) this.host.setIcon(ic, 'check');
+      const lab = el('span', 'inknote-menulabel', b);
+      lab.textContent = it.title;
+      let armed = false;
+      onTap(b, () => {
+        if (b.disabled) return;
+        if (it.confirm && !armed) { armed = true; lab.textContent = it.confirm; b.classList.add('is-armed'); return; }
+        this.closeMenu();
+        it.click();
+      });
+    }
+    this.placeMenu(pop, anchor);
+  }
+
+  /* The button a menu belongs to, from the button itself or the tap on it. */
+  anchorOf(at) {
+    if (at && at.nodeType === 1) return at;
+    const t = at && (at.currentTarget && at.currentTarget.nodeType === 1 ? at.currentTarget : at.target);
+    return (t && t.closest && t.closest('button,[role="button"]')) || this.root;
+  }
+
+  /* An empty popover card; menus and the settings fill it, then placeMenu() puts it in place. */
+  popover(cls, anchor) {
+    const pop = el('div', 'inknote-popover ' + cls, this.root);
+    pop.anchor = anchor;
+    pop.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const off = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) this.closeMenu(); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.closeMenu(); } };
+    setTimeout(() => {
+      if (this.menuPop !== pop) return;
+      document.addEventListener('pointerdown', off, true);
+      document.addEventListener('keydown', key, true);
+    });
+    pop.cleanup = () => { document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', key, true); };
+    this.menuPop = pop;
+    return pop;
+  }
+
+  /* Below the button (above it when there is no room); beside it for a button in the pages sidebar.
+     Always inside the editor, scrolling inside when taller than the screen. */
+  placeMenu(pop, anchor) {
+    const rr = this.root.getBoundingClientRect(), r = anchor === this.root ? { left: rr.left + rr.width / 2, right: rr.left + rr.width / 2, top: rr.top + 40, bottom: rr.top + 40 } : anchor.getBoundingClientRect();
+    pop.style.maxHeight = rr.height - 16 + 'px';
+    const w = pop.offsetWidth, h = pop.offsetHeight, side = this.ov && this.ov.el.contains(anchor);
+    let left, top;
+    if (side) {
+      left = r.right - rr.left + 6;
+      if (left + w > rr.width - 8) left = r.left - rr.left - w - 6;
+      top = r.top - rr.top - 12;
+    } else {
+      left = r.right - rr.left > rr.width / 2 ? r.right - rr.left - w : r.left - rr.left;
+      top = r.bottom - rr.top + 6;
+      if (top + h > rr.height - 8 && r.top - rr.top - h - 6 >= 8) top = r.top - rr.top - h - 6;
+    }
+    pop.style.left = clamp(left, 8, Math.max(8, rr.width - w - 8)) + 'px';
+    pop.style.top = clamp(top, 8, Math.max(8, rr.height - h - 8)) + 'px';
+  }
+
+  closeMenu() {
+    const pop = this.menuPop;
+    if (!pop) return;
+    this.menuPop = null;
+    pop.cleanup();
+    pop.remove();
+  }
+
+  /* Gear button: everything that is a setting — how the page looks and how the pencil behaves —
+     in one card that stays open while you try things (HandNote's settings card). */
   settingsMenu(evt) {
-    const nb = this.nb, page = this.page, p = this.prefs, items = [];
-    const toggle = (key, title) => ({ title, checked: !!p[key], click: () => { p[key] = !p[key]; this.host.savePrefs(); } });
-    const kind = nb.board ? ' background' : ' page';
-    for (const k in TEMPLATES) items.push({ title: TEMPLATES[k] + kind, checked: page.tpl === k, click: () => { page.tpl = k; this.layout(); this.renderMain(); this.changed(); } });
-    if (!nb.board) items.push({ title: 'Use this style on all pages', click: () => { for (const q of nb.pages) q.tpl = page.tpl; this.dropBases(); this.layout(); this.changed(); } });
-    items.push('-');
-    for (const [v, title] of SPACINGS) items.push({ title: 'Grid: ' + title.toLowerCase(), checked: Math.abs(nb.spacing - v) < 0.1, click: () => { nb.spacing = v; this.dropBases(); this.layout(); this.changed(); } });
-    items.push('-');
-    items.push({ title: 'White paper', checked: nb.paper === 'white', click: () => { nb.paper = 'white'; this.dropBases(); this.layout(); this.changed(); } });
-    items.push({ title: 'Cream paper', checked: nb.paper === 'cream', click: () => { nb.paper = 'cream'; this.dropBases(); this.layout(); this.changed(); } });
-    items.push('-');
-    items.push({ title: 'Dark page', checked: !!p.dark, click: () => { p.dark = !p.dark; this.host.savePrefs(); this.refreshTheme(); } });
-    items.push({ title: 'Toolbar colour…', click: () => setTimeout(() => this.openUiColors(this.gearBtn.offsetParent ? this.gearBtn : this.fab)) });
-    items.push('-');
-    items.push(toggle('fingerDraw', 'Draw with finger'), toggle('scribbleErase', 'Scribble to erase'), toggle('holdSnap', 'Hold to straighten lines and circles'));
-    this.host.menu(items, evt);
+    const anchor = this.anchorOf(evt);
+    if (this.menuPop && this.menuPop.anchor === anchor) { this.closeMenu(); return; }
+    this.closePops();
+    const pop = this.popover('inknote-settings', anchor);
+    const nb = this.nb, p = this.prefs;
+    const redraw = () => { this.dropBases(); this.layout(); this.renderMain(); this.changed(); fill(); };
+    const section = (title) => { el('div', 'inknote-section', pop).textContent = title; };
+    const chips = (list) => {
+      const row = el('div', 'inknote-chips', pop);
+      for (const [label, on, fn] of list) {
+        const c = el('button', 'inknote-chip' + (on ? ' is-active' : ''), row);
+        c.textContent = label;
+        c.setAttribute('aria-pressed', String(on));
+        onTap(c, fn);
+      }
+      return row;
+    };
+    const fill = () => {
+      pop.textContent = '';
+      const page = this.page;
+      el('div', 'inknote-poptitle', pop).textContent = nb.board ? 'Whiteboard' : 'Page';
+      section(nb.board ? 'Background' : 'Paper');
+      chips(Object.keys(TEMPLATES).map((k) => [TEMPLATES[k], page.tpl === k, () => { page.tpl = k; redraw(); }]));
+      if (!nb.board && nb.pages.length > 1) {
+        const same = nb.pages.every((q) => q.tpl === page.tpl);
+        const b = el('button', 'inknote-action', pop);
+        b.textContent = same ? 'All pages use this paper' : 'Use this paper on all pages';
+        b.disabled = same;
+        onTap(b, () => { for (const q of nb.pages) q.tpl = page.tpl; redraw(); });
+      }
+      section('Line spacing');
+      chips(SPACINGS.map(([v, title]) => [title, Math.abs(nb.spacing - v) < 0.1, () => { nb.spacing = v; redraw(); }]));
+      section('Paper colour');
+      chips([['White', nb.paper !== 'cream', () => { nb.paper = 'white'; redraw(); }], ['Cream', nb.paper === 'cream', () => { nb.paper = 'cream'; redraw(); }]]);
+      section('Options');
+      const card = el('div', 'inknote-card', pop);
+      const toggle = (title, on, fn) => {
+        const r = el('button', 'inknote-togglerow', card);
+        r.setAttribute('role', 'switch');
+        r.setAttribute('aria-checked', String(on));
+        el('span', 'inknote-menulabel', r).textContent = title;
+        el('span', 'inknote-switch' + (on ? ' is-on' : ''), r);
+        onTap(r, () => { fn(); fill(); });
+      };
+      toggle('Dark page', !!p.dark, () => { p.dark = !p.dark; this.host.savePrefs(); this.refreshTheme(); });
+      for (const [key, title] of [['fingerDraw', 'Draw with finger'], ['scribbleErase', 'Scribble to erase'], ['holdSnap', 'Hold to straighten lines and circles']]) {
+        toggle(title, !!p[key], () => { p[key] = !p[key]; this.host.savePrefs(); });
+      }
+      const tc = el('button', 'inknote-togglerow', card);
+      el('span', 'inknote-menulabel', tc).textContent = 'Toolbar colour';
+      el('span', 'inknote-dotc', tc).style.background = p.uiColor || 'var(--interactive-accent, #6d5ae6)';
+      this.host.setIcon(el('span', 'inknote-menuicon', tc), 'chevron-right');
+      onTap(tc, () => { const a = anchor.offsetParent ? anchor : this.fab; this.closeMenu(); this.openUiColors(a); });
+    };
+    fill();
+    this.placeMenu(pop, anchor);
   }
 
   /* ⋯ button: things you do — export, import, page actions. */
   moreMenu(evt) {
     if (this.nb.board) {
-      this.host.menu([
+      this.menu([
         { title: 'Export whiteboard as PDF', icon: 'file-down', click: () => this.exportPdf() },
         { title: 'Export whiteboard as PNG', icon: 'image', click: () => this.exportPng() },
         '-',
@@ -1656,11 +1842,11 @@ class Editor {
         { title: 'Insert picture from vault…', icon: 'image', click: () => this.pickVaultImage() },
         '-',
         { title: 'Show everything', icon: 'maximize', click: () => { this.fit(); this.applyTransform(); this.render(); } },
-        { title: 'Clear whiteboard', icon: 'eraser', click: () => this.clearPage() },
+        { title: 'Clear whiteboard', icon: 'eraser', danger: true, confirm: 'Tap again to clear', click: () => this.clearPage() },
       ], evt);
       return;
     }
-    this.host.menu([
+    this.menu([
       { title: 'Export notebook as PDF', icon: 'file-down', click: () => this.exportPdf() },
       { title: 'Export some pages as PDF…', icon: 'files', click: () => this.openOverview(true) },
       { title: 'Export this page as PNG', icon: 'image', click: () => this.exportPng() },
@@ -1672,8 +1858,8 @@ class Editor {
       { title: 'Insert picture from vault…', icon: 'image', click: () => this.pickVaultImage() },
       '-',
       { title: 'Zoom to fit', icon: 'maximize', click: () => { this.fit(); this.applyTransform(); this.render(); } },
-      { title: 'Clear page', icon: 'eraser', click: () => this.clearPage() },
-      { title: 'Delete page', icon: 'trash-2', click: () => this.deletePage() },
+      { title: 'Clear page', icon: 'eraser', danger: true, confirm: 'Tap again to clear', click: () => this.clearPage() },
+      { title: 'Delete page', icon: 'trash-2', danger: true, confirm: 'Tap again to delete', click: () => this.deletePage() },
     ], evt);
   }
 
@@ -1694,14 +1880,22 @@ class Editor {
     this.gridKey = null;
     this.fitToolbar();
     this.placeDock();
+    this.placeOverview();
     if (!this.ready) {
       this.ready = true; this.fit();
       // Same zoom and scroll as last time — unless the window is now a different width.
       const v = this.pendingView;
       this.pendingView = null;
       if (v && v.s > 0 && Math.abs((v.cw || 0) - cw) < 40) { this.scale = v.s; this.tx = v.tx; this.ty = v.ty; }
+    } else if (!this.nb.board && cw !== this.fitCw && Math.abs(this.scale - this.fitAt) < 1e-3) {
+      // Zoomed to fit before the width changed (the pages sidebar opened or closed, the pane was
+      // resized): stay fitted, with the same part of the page at the top.
+      const top = -this.ty / this.scale;
+      this.fit();
+      this.ty = -top * this.scale;
     }
     this.clampPan(); this.applyTransform(); this.render();
+    this.fitCw = cw; this.fitAt = this.fitScale();
   }
 
   /* The top bar is one row with a zone at each end (it wraps on its own when the pane is narrow);
@@ -2275,6 +2469,7 @@ class Editor {
       }
     }
     this.touches.clear();
+    if (e.pointerType === 'pen') this.armGuard();
     this.measureOrigin();
     this.beginAct(e);
   }
@@ -2299,6 +2494,7 @@ class Editor {
     if (a && a.id === e.pointerId) {
       this.touches.delete(e.pointerId);
       if (!a.touch) this.penUpAt = performance.now();
+      if (e.pointerType === 'pen') this.armGuard();        // a few more seconds from now
       this.endAct();
       return;
     }
@@ -2314,6 +2510,7 @@ class Editor {
   pencilNear() {
     const now = performance.now(), g = this.gesture;
     this.penNearAt = now;
+    this.armGuard();
     this.stopGlide();
     if (g && !g.pinched && g.mode !== 'swipe' && now - g.t0 < 1500) {
       this.endGesture(true);
@@ -3026,6 +3223,7 @@ class Editor {
       drawStroke(ctx, added);
     } else this.baseDirty(this.page);
     this.refreshState();
+    this.psThumbSoon();
   }
 
   /* ---------------- pages ---------------- */
@@ -3258,222 +3456,327 @@ class Editor {
     if (src) this.importPdf(src);
   }
 
-  /* ---------------- page overview ---------------- */
+  /* ---------------- pages sidebar ---------------- */
+
+  /* A column of page thumbnails beside the page, two to a row (adapted from HandNote's page sidebar,
+     MIT licence, © 2026 Yanzhe Shao). Tap a page to go to it; ⌄ under a page opens what you can do
+     with it; hold a page (or drag it with the mouse) to move it. On a wide screen the page moves
+     aside to make room; on a narrow one, or in full screen, the sidebar lies over it. */
+  toggleOverview() { if (this.ov) this.closeOverview(); else this.openOverview(); }
 
   openOverview(selecting) {
-    this.closeOverview();
-    this.closeText();
-    this.clearSelection();
-    const root = el('div', 'inknote-overview', this.root);
-    const head = el('div', 'inknote-ovhead', root);
+    if (this.nb.board) return;
+    if (this.ov) {
+      if (selecting && !this.ov.selecting) { this.ov.selecting = true; this.ov.picked = new Set(this.nb.pages.map((_, i) => i)); this.buildOverview(); }
+      return;
+    }
+    this.closeText(); this.clearSelection(); this.closePops();
+    const root = el('div', 'inknote-sidebar', this.root);
+    const head = el('div', 'inknote-ps-head', root);
+    const title = el('div', 'inknote-ps-title', head);
+    const close = this.btn(head, 'x', 'Close pages', () => this.closeOverview());
+    close.classList.add('inknote-ps-close');
+    const bar = el('div', 'inknote-ps-bar', root);
+    const grid = el('div', 'inknote-ps-list', root);
+    const marker = el('div', 'inknote-ps-marker', grid);
+    const foot = el('div', 'inknote-ps-selbar', root);
     this.ov = {
-      el: root, selecting: !!selecting,
-      picked: new Set(selecting ? this.nb.pages.map((_, i) => i) : []),
-      title: el('div', 'inknote-ovtitle', head),
-      actions: el('div', 'inknote-ovactions', head),
-      grid: el('div', 'inknote-ovgrid', root),
-      io: null,
+      el: root, title, bar, grid, marker, foot, io: null, drag: null, marked: false, thumbTimer: 0,
+      selecting: !!selecting, picked: new Set(selecting ? this.nb.pages.map((_, i) => i) : []),
     };
-    // While a page is being dragged the grid must not scroll under the finger.
-    this.ov.grid.addEventListener('touchmove', (e) => { if (this.ov && this.ov.drag && e.cancelable) e.preventDefault(); }, { passive: false });
+    // While a page is being dragged the list must not scroll under the finger.
+    grid.addEventListener('touchmove', (e) => { if (this.ov && this.ov.drag && this.ov.drag.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    grid.addEventListener('scroll', () => this.closeMenu(), { passive: true });
+    this.placeOverview();
     this.buildOverview();
+    this.revealCurrent();
   }
 
   closeOverview() {
-    if (!this.ov) return;
-    if (this.ov.drag) { cancelAnimationFrame(this.ov.drag.raf); this.ov.drag = null; }
-    if (this.ov.io) this.ov.io.disconnect();
-    this.ov.el.remove();
+    const ov = this.ov;
+    if (!ov) return;
+    this.closeMenu();
+    if (ov.drag) this.psEnd(ov.drag, true);
+    clearTimeout(ov.thumbTimer);
+    if (ov.io) ov.io.disconnect();
+    ov.el.remove();
     this.ov = null;
+    this.placeOverview();
   }
 
-  ovButton(text, fn, cls) {
-    const b = el('button', 'inknote-textbtn' + (cls ? ' ' + cls : ''), this.ov.actions);
-    b.textContent = text;
-    b.addEventListener('click', (e) => { e.preventDefault(); fn(); });
-    return b;
-  }
-
-  refreshOverviewHead() {
-    const ov = this.ov, n = this.nb.pages.length, k = ov.picked.size;
-    ov.actions.textContent = '';
-    if (ov.selecting) {
-      ov.title.textContent = k ? `${k} of ${n} selected` : 'Tap pages to select';
-      this.ovButton(k === n ? 'Select none' : 'Select all', () => {
-        ov.picked = new Set(k === n ? [] : this.nb.pages.map((_, i) => i));
-        this.buildOverview();
-      });
-      const ex = this.ovButton('Export PDF', () => this.exportPdf([...ov.picked].sort((a, b) => a - b)), 'mod-cta');
-      const del = this.ovButton('Delete', () => this.deletePages([...ov.picked]), 'mod-warning');
-      ex.disabled = del.disabled = !k;
-      this.ovButton('Cancel', () => { ov.selecting = false; ov.picked.clear(); this.buildOverview(); });
-    } else {
-      const marks = this.nb.pages.filter((p) => p.mark).length;
-      if (ov.marked && !marks) ov.marked = false;
-      ov.title.textContent = ov.marked ? `${marks} bookmarked page${marks === 1 ? '' : 's'}` : `${n} page${n === 1 ? '' : 's'}`;
-      el('span', 'inknote-ovhint', ov.title).textContent = ov.marked ? '' : n > 1 ? ' · drag the ⠿ handle to move a page' : '';
-      const bm = this.ovButton(ov.marked ? 'Show all pages' : `Bookmarks (${marks})`, () => { ov.marked = !ov.marked; this.buildOverview(); }, ov.marked ? 'is-on' : '');
-      bm.disabled = !marks && !ov.marked;
-      const u = this.ovButton('Undo', () => this.undo());
-      u.disabled = !this.undoStack.length;
-      this.ovButton('Select', () => { ov.selecting = true; this.buildOverview(); });
-      this.ovButton('Done', () => this.closeOverview(), 'mod-cta');
-    }
+  /* Beside the page when there is room for both, otherwise over it. Moving the page aside makes the
+     stage narrower, and layout() keeps a page that was zoomed to fit fitted to the new width. */
+  placeOverview() {
+    const ov = this.ov, over = !!ov && (this.focusMode || this.root.clientWidth < 900);
+    this.root.classList.toggle('has-sidebar', !!ov && !over);
+    if (!ov) return;
+    ov.el.classList.toggle('is-over', over);
+    ov.el.style.top = (this.focusMode ? 0 : this.toolbar.offsetHeight) + 'px';
   }
 
   buildOverview() {
-    const ov = this.ov, nb = this.nb;
-    this.refreshOverviewHead();
+    const ov = this.ov, nb = this.nb, n = nb.pages.length;
+    if (ov.drag) this.psEnd(ov.drag, true);
+    if (this.menuPop && ov.el.contains(this.menuPop.anchor)) this.closeMenu();   // its buttons are about to go
+    const marks = nb.pages.filter((p) => p.mark).length;
+    if (ov.marked && !marks) ov.marked = false;
+    const k = ov.picked.size, filtered = ov.marked && !ov.selecting;
+    ov.title.textContent = ov.selecting ? (k ? `${k} of ${n} selected` : 'Select pages') : `Pages · ${n}`;
+    // "All pages ⌄" / "Bookmarks only ⌄": which pages the list shows, and selecting several pages.
+    ov.bar.textContent = '';
+    ov.bar.hidden = ov.selecting;
+    if (!ov.selecting) {
+      const pill = el('button', 'inknote-ps-filter', ov.bar);
+      pill.textContent = filtered ? `Bookmarks only · ${marks}` : `All pages · ${n}`;
+      this.host.setIcon(el('span', 'inknote-ps-chev', pill), 'chevron-down');
+      onTap(pill, () => this.menu([
+        { title: `All pages · ${n}`, checked: !filtered, click: () => { ov.marked = false; ov.grid.scrollTop = 0; this.buildOverview(); } },
+        { title: `Bookmarks only · ${marks}`, checked: filtered, disabled: !marks, click: () => { ov.marked = true; ov.grid.scrollTop = 0; this.buildOverview(); } },
+        '-',
+        { title: 'Select pages…', icon: 'check-square|square-check', click: () => { ov.selecting = true; ov.picked.clear(); this.buildOverview(); } },
+      ], pill));
+    }
+    // Choosing several pages: export them together or delete them.
+    ov.foot.textContent = '';
+    ov.foot.hidden = !ov.selecting;
+    if (ov.selecting) {
+      const act = (text, fn, cls) => { const b = el('button', 'inknote-action' + (cls ? ' ' + cls : ''), ov.foot); b.textContent = text; onTap(b, fn); return b; };
+      act(k === n ? 'Select none' : 'Select all', () => { ov.picked = new Set(k === n ? [] : nb.pages.map((_, i) => i)); this.buildOverview(); });
+      act('Cancel', () => { ov.selecting = false; ov.picked.clear(); this.buildOverview(); });
+      const ex = act('Export PDF', () => this.exportPdf([...ov.picked].sort((a, b) => a - b)), 'is-primary');
+      const del = act('Delete', () => this.deletePages([...ov.picked]), 'is-danger');
+      ex.disabled = del.disabled = !k;
+    }
     if (ov.io) ov.io.disconnect();
-    ov.grid.textContent = '';
-    // Thumbnails are drawn only when scrolled into view, so long notebooks open instantly.
+    for (const c of [...ov.grid.querySelectorAll('.inknote-ps-cell')]) c.remove();
+    // Thumbnails are drawn only once scrolled into view, so long notebooks open at once.
     ov.io = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver((list) => {
-        for (const en of list) if (en.isIntersecting) { ov.io.unobserve(en.target); en.target._draw(); }
-      }, { root: ov.grid, rootMargin: '300px' })
+        for (const en of list) if (en.isIntersecting) { ov.io.unobserve(en.target); this.psThumb(en.target); }
+      }, { root: ov.grid, rootMargin: '200px' })
       : null;
-    const filtered = !!ov.marked && !ov.selecting;
     nb.pages.forEach((page, i) => {
       if (filtered && !page.mark) return;
-      const tile = el('div', 'inknote-tile' + (i === this.pageIndex ? ' is-current' : '') + (ov.picked.has(i) ? ' is-picked' : '') + (page.mark ? ' is-marked' : ''), ov.grid);
-      const c = el('canvas', 'inknote-thumb', tile);
-      c.style.aspectRatio = `${nb.w} / ${nb.h}`;
-      el('div', 'inknote-tilenum', tile).textContent = String(i + 1);
-      if (ov.selecting) el('div', 'inknote-check', tile);
+      const cell = el('div', 'inknote-ps-cell' + (i === this.pageIndex ? ' is-current' : '') + (ov.picked.has(i) ? ' is-picked' : ''), ov.grid);
+      cell.dataset.index = String(i);
+      const box = el('div', 'inknote-ps-box', cell);
+      box.setAttribute('role', 'button');
+      box.setAttribute('aria-label', `Page ${i + 1}`);
+      box._page = page;
+      box.addEventListener('pointerdown', (e) => this.psDown(e, cell, box, i));
+      box.addEventListener('contextmenu', (e) => e.preventDefault());
+      const foot = el('div', 'inknote-ps-foot', cell);
+      el('span', 'inknote-ps-num', foot).textContent = String(i + 1);
+      if (ov.selecting) el('div', 'inknote-check', cell);
       else {
-        // Bookmark ribbon: red when the page is bookmarked; tap it to add or remove the bookmark.
-        const rib = el('div', 'inknote-ribbon', tile);
-        rib.setAttribute('role', 'button');
-        rib.setAttribute('aria-label', page.mark ? 'Remove bookmark' : 'Bookmark this page');
-        rib.addEventListener('pointerdown', (e) => e.stopPropagation());
-        rib.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.toggleMark(page);
-          if (filtered) this.buildOverview();
-          else { tile.classList.toggle('is-marked', !!page.mark); this.refreshOverviewHead(); }
-        });
-        if (!filtered && nb.pages.length > 1) {
-          // Drag handle: pressing it picks the page up at once (no hold needed) and never scrolls.
-          const grip = el('div', 'inknote-grip', tile);
-          grip.setAttribute('aria-label', 'Drag to move this page');
-          this.host.setIcon(grip, 'grip-vertical|grip|move');
-          grip.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-          grip.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); this.ovPress(e, tile, true); });
-        }
+        const more = el('button', 'inknote-ps-more', foot);
+        more.setAttribute('aria-label', `Page ${i + 1} options`);
+        this.host.setIcon(more, 'chevron-down');
+        onTap(more, () => this.pageMenu(i, more));
+        // Bookmark flag in the corner of the page: red when the page is bookmarked.
+        const flag = el('button', 'inknote-ps-flag' + (page.mark ? ' is-on' : ''), cell);
+        flag.setAttribute('aria-label', page.mark ? 'Remove bookmark' : 'Bookmark this page');
+        this.host.setIcon(flag, 'bookmark');
+        flag.addEventListener('pointerdown', (e) => e.stopPropagation());
+        onTap(flag, () => this.toggleMark(page));
       }
-      tile._draw = () => this.drawThumb(c, page);
-      tile._page = page;
-      if (ov.io) ov.io.observe(tile); else tile._draw();
-      if (!filtered) tile.addEventListener('pointerdown', (e) => this.ovPress(e, tile));
-      tile.addEventListener('click', () => {
-        if (tile._noClick) return;
-        if (ov.selecting) {
-          if (ov.picked.has(i)) ov.picked.delete(i); else ov.picked.add(i);
-          tile.classList.toggle('is-picked', ov.picked.has(i));
-          this.refreshOverviewHead();
-        } else {
-          this.closeOverview();
-          if (i !== this.pageIndex) this.goTo(i, i > this.pageIndex ? 1 : -1);
-        }
-      });
+      if (ov.io) ov.io.observe(box); else this.psThumb(box);
     });
+    if (filtered && !ov.grid.querySelector('.inknote-ps-cell')) el('div', 'inknote-ps-cell inknote-ps-empty', ov.grid).textContent = 'No bookmarked pages';
     if (!ov.selecting && !filtered) {
-      const add = el('div', 'inknote-tile inknote-addtile', ov.grid);
-      add.textContent = '+';
-      add.style.aspectRatio = `${nb.w} / ${nb.h}`;
+      const add = el('button', 'inknote-ps-cell inknote-ps-add', ov.grid);
       add.setAttribute('aria-label', 'Add page at the end');
-      add.addEventListener('click', () => {
-        this.pushPages();
-        nb.pages.push({ id: uid(), tpl: nb.pages[nb.pages.length - 1].tpl, strokes: [] });
-        this.changed(); this.buildOverview();
-        ov.grid.scrollTop = ov.grid.scrollHeight;
-      });
+      this.host.setIcon(el('span', 'inknote-ps-box inknote-ps-addbox', add), 'plus');
+      el('span', 'inknote-ps-num', add).textContent = 'Add page';
+      onTap(add, () => { this.insertPage(nb.pages.length); ov.grid.scrollTop = ov.grid.scrollHeight; });
     }
   }
 
-  /* Hold a page (or drag it with the mouse) to pick it up; the other pages make room as it moves. */
-  ovPress(e, tile, now) {
-    const ov = this.ov;
-    if (!ov || ov.selecting || ov.drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const mouse = e.pointerType === 'mouse';
-    const st = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, tile, on: false, timer: 0, raf: 0 };
-    const off = () => {
-      clearTimeout(st.timer);
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-    };
-    const move = (ev) => {
-      if (ev.pointerId !== st.id) return;
-      st.lx = ev.clientX; st.ly = ev.clientY;
-      if (st.on) { ev.preventDefault(); return; }
-      const d = Math.hypot(ev.clientX - st.x, ev.clientY - st.y);
-      if (mouse && d > 6) this.ovDragStart(st);
-      else if (!mouse && d > 10) off();                    // moved before the hold: a scroll
-    };
-    const up = (ev) => {
-      if (ev.pointerId !== st.id) return;
-      off();
-      if (st.on) this.ovDragEnd(st);
-    };
-    if (!mouse && !now) st.timer = setTimeout(() => this.ovDragStart(st), 380);
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-    if (now) { clearTimeout(st.timer); this.ovDragStart(st); }
+  /* Draws a page's thumbnail into its box, as large as fits (portrait or landscape). */
+  psThumb(box) {
+    const nb = this.nb, W = 88, H = 120, f = Math.min(W / nb.w, H / nb.h);
+    let c = box.querySelector('canvas');
+    if (!c) c = el('canvas', 'inknote-ps-canvas', box);
+    c.style.width = Math.round(nb.w * f) + 'px'; c.style.height = Math.round(nb.h * f) + 'px';
+    this.drawThumb(c, box._page);
   }
 
-  ovDragStart(st) {
+  /* The thumbnail of the page being written on catches up a moment after each change. */
+  psThumbSoon() {
     const ov = this.ov;
-    if (!ov || st.on || !st.tile.isConnected) return;
-    st.on = true; ov.drag = st;
-    const r = st.tile.getBoundingClientRect();
-    st.dx = st.lx - r.left; st.dy = st.ly - r.top;
-    st.ghost = el('div', 'inknote-dragghost', ov.el);
-    st.ghost.style.width = r.width + 'px';
-    const src = st.tile.querySelector('canvas'), c = el('canvas', 'inknote-thumb', st.ghost);
-    c.width = src.width; c.height = src.height; c.style.aspectRatio = src.style.aspectRatio;
-    if (src.width) c.getContext('2d').drawImage(src, 0, 0);
-    st.tile.classList.add('is-dragging');
-    if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { /* not supported */ }
-    this.ovDragFrame();
+    if (!ov) return;
+    clearTimeout(ov.thumbTimer);
+    ov.thumbTimer = setTimeout(() => {
+      if (this.ov !== ov) return;
+      if (this.act) { this.psThumbSoon(); return; }
+      for (const box of ov.grid.querySelectorAll('.inknote-ps-box')) if (box._page === this.page && box.querySelector('canvas')) this.psThumb(box);
+    }, 600);
   }
 
-  ovDragFrame() {
-    const ov = this.ov, st = ov && ov.drag;
-    if (!st) return;
-    const or = ov.el.getBoundingClientRect(), g = ov.grid, gr = g.getBoundingClientRect(), edge = 60;
-    st.ghost.style.transform = `translate(${st.lx - st.dx - or.left}px, ${st.ly - st.dy - or.top}px)`;
-    if (st.ly < gr.top + edge) g.scrollTop -= Math.ceil((gr.top + edge - st.ly) / 4);           // scroll near the edges
-    else if (st.ly > gr.bottom - edge) g.scrollTop += Math.ceil((st.ly - gr.bottom + edge) / 4);
-    for (const t of g.children) {
-      if (!t._page || t === st.tile) continue;
-      const r = t.getBoundingClientRect();
-      if (st.lx < r.left || st.lx > r.right || st.ly < r.top || st.ly > r.bottom) continue;
-      // Take the place of the page under the finger: it shifts one step towards where we came from.
-      const before = st.tile.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING;
-      g.insertBefore(st.tile, before ? t.nextSibling : t);
-      break;
-    }
-    st.raf = requestAnimationFrame(() => this.ovDragFrame());
+  /* The page changed (turned, added, deleted, moved): frame the new current page. */
+  psCurrent() {
+    const ov = this.ov;
+    if (!ov || ov.drag) return;
+    const cells = [...ov.grid.querySelectorAll('.inknote-ps-cell[data-index]')];
+    if (cells.some((c) => c.querySelector('.inknote-ps-box')._page !== this.nb.pages[+c.dataset.index]) ||
+      (!ov.marked && cells.length !== this.nb.pages.length)) { this.buildOverview(); return; }
+    for (const c of cells) c.classList.toggle('is-current', +c.dataset.index === this.pageIndex);
+    this.revealCurrent();
   }
 
-  ovDragEnd(st) {
-    cancelAnimationFrame(st.raf);
-    const ov = this.ov;
-    if (!ov || ov.drag !== st) return;
-    ov.drag = null;
-    st.ghost.remove(); st.tile.classList.remove('is-dragging');
-    st.tile._noClick = true;
-    setTimeout(() => { st.tile._noClick = false; }, 400);
-    const order = [...ov.grid.children].filter((t) => t._page).map((t) => t._page);
-    if (order.length !== this.nb.pages.length || order.every((p, i) => p === this.nb.pages[i])) return;
-    const cur = this.page;
+  revealCurrent() {
+    const g = this.ov && this.ov.grid, c = g && g.querySelector('.inknote-ps-cell.is-current');
+    if (!c) return;
+    if (c.offsetTop < g.scrollTop || c.offsetTop + c.offsetHeight > g.scrollTop + g.clientHeight) g.scrollTop = Math.max(0, c.offsetTop - g.clientHeight / 2 + c.offsetHeight / 2);
+  }
+
+  /* ⌄ under a page. */
+  pageMenu(i, anchor) {
+    const pages = this.nb.pages, page = pages[i], n = pages.length;
+    this.menu([
+      { title: page.mark ? 'Remove bookmark' : 'Bookmark this page', icon: 'bookmark', click: () => this.toggleMark(page) },
+      '-',
+      { title: 'Insert page before', icon: 'arrow-up-to-line', click: () => this.insertPage(i) },
+      { title: 'Insert page after', icon: 'arrow-down-to-line', click: () => this.insertPage(i + 1) },
+      '-',
+      { title: 'Copy page', icon: 'copy', click: () => { pageClip = copyPage(page); this.host.notice('Page copied — paste it from the ⌄ menu of any page'); } },
+      { title: 'Paste page after', icon: 'clipboard-paste', disabled: !pageClip, click: () => this.insertPage(i + 1, copyPage(pageClip)) },
+      { title: 'Duplicate page', icon: 'copy-plus|copy', click: () => this.insertPage(i + 1, copyPage(page)) },
+      { title: 'Move to first', icon: 'chevrons-up', disabled: i === 0, click: () => this.movePage(i, 0) },
+      { title: 'Move to last', icon: 'chevrons-down', disabled: i === n - 1, click: () => this.movePage(i, n - 1) },
+      '-',
+      { title: 'Export page as PDF', icon: 'file-down', click: () => this.exportPdf([i]) },
+      { title: 'Export page as PNG', icon: 'image', click: () => this.exportPng(i) },
+      '-',
+      { title: 'Clear page', icon: 'eraser', danger: true, confirm: 'Tap again to clear', disabled: !page.strokes.length && !(page.items && page.items.length), click: () => this.clearPageAt(i) },
+      { title: 'Delete page', icon: 'trash-2', danger: true, confirm: 'Tap again to delete', click: () => this.deletePages([i]) },
+    ], anchor);
+  }
+
+  /* Puts a page (a new blank one with the same paper as its neighbour, unless given) at position
+     `at`, and goes to it. */
+  insertPage(at, page) {
+    const pages = this.nb.pages, ref = pages[Math.max(0, Math.min(at, pages.length) - 1)] || this.page;
     this.pushPages();
-    this.nb.pages = order;
-    this.pageIndex = order.indexOf(cur);
+    pages.splice(at, 0, page || { id: uid(), tpl: ref.bg ? 'blank' : ref.tpl, strokes: [] });
+    if (at <= this.pageIndex) this.pageIndex++;            // the page on screen moved down one
     this.changed();
-    this.buildOverview();
+    this.goTo(at);
+    if (this.ov) this.buildOverview();
+  }
+
+  movePage(from, to) {
+    const pages = this.nb.pages, cur = this.page;
+    if (from === to || to < 0 || to >= pages.length) return;
+    this.pushPages();
+    pages.splice(to, 0, pages.splice(from, 1)[0]);
+    this.pageIndex = pages.indexOf(cur);
+    this.changed(); this.refreshState();
+    if (this.ov) this.buildOverview();
+  }
+
+  clearPageAt(i) {
+    const page = this.nb.pages[i];
+    this.pushHistory(page);
+    page.strokes = []; delete page.items;
+    this.baseDirty(page);
+    if (page === this.page) { this.dropSelection(); this.renderMain(); this.clearLive(); }
+    this.changed();
+    if (this.ov) this.buildOverview();
+  }
+
+  /* Press on a thumbnail. A short tap goes to the page (or picks it, while selecting); holding it
+     (or dragging it with the mouse) picks it up to move. The rest of the press is followed on the
+     window, with touch events as a second way to hear the finger lift: on iPad a thumbnail can
+     lose its pointer events, which used to leave a page stuck to the finger. */
+  psDown(e, cell, box, i) {
+    const ov = this.ov;
+    if (!ov || ov.drag || e.button > 0) return;
+    this.closeMenu();
+    const mouse = e.pointerType === 'mouse', canMove = !ov.selecting && !ov.marked && this.nb.pages.length > 1;
+    const d = { id: e.pointerId, from: i, to: i, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, cell, box, on: false, timer: 0, off: [], ghost: null, scroll: 0 };
+    ov.drag = d;
+    cell.classList.add('is-pressed');
+    if (!mouse && canMove) d.timer = setTimeout(() => this.psLift(d), 320);
+    const on = (target, type, fn) => { target.addEventListener(type, fn, true); d.off.push(() => target.removeEventListener(type, fn, true)); };
+    on(window, 'pointermove', (ev) => {
+      if (ev.pointerId !== d.id) return;
+      d.x = ev.clientX; d.y = ev.clientY;
+      if (d.on) { if (ev.cancelable) ev.preventDefault(); this.psDragTo(d); return; }
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) > 8) {
+        if (mouse && canMove) this.psLift(d);
+        else this.psEnd(d, true);                          // a finger moving before the hold: a scroll
+      }
+    });
+    on(window, 'pointerup', (ev) => { if (ev.pointerId === d.id) this.psEnd(d, false); });
+    on(window, 'pointercancel', (ev) => { if (ev.pointerId === d.id) this.psEnd(d, true); });
+    on(window, 'touchend', (ev) => { if (!mouse && !ev.touches.length) this.psEnd(d, false); });
+    on(window, 'touchcancel', (ev) => { if (!mouse && !ev.touches.length) this.psEnd(d, true); });
+    on(document, 'visibilitychange', () => { if (document.hidden) this.psEnd(d, true); });
+  }
+
+  /* The page comes up under the finger, ready to move. */
+  psLift(d) {
+    const ov = this.ov;
+    if (!ov || ov.drag !== d || d.on) return;
+    d.on = true;
+    d.cell.classList.remove('is-pressed');
+    d.cell.classList.add('is-dragging');
+    ov.el.classList.add('is-moving');
+    const g = d.ghost = d.cell.cloneNode(true);
+    g.className = 'inknote-ps-cell inknote-ps-ghost';
+    const src = d.box.querySelector('canvas'), dst = g.querySelector('canvas');
+    if (src && dst) { dst.width = src.width; dst.height = src.height; if (src.width) dst.getContext('2d').drawImage(src, 0, 0); }
+    this.root.appendChild(g);
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (err) { /* not supported */ }
+    this.psDragTo(d);
+  }
+
+  /* Follows the finger: the ghost page moves with it, a line shows where the page will land, and the
+     list scrolls when the finger nears its top or bottom. */
+  psDragTo(d) {
+    const ov = this.ov, rr = this.root.getBoundingClientRect(), g = ov.grid, gr = g.getBoundingClientRect();
+    d.ghost.style.left = d.x - rr.left - 48 + 'px';
+    d.ghost.style.top = d.y - rr.top - 64 + 'px';
+    let best = null, bd = Infinity, after = false;
+    for (const c of g.querySelectorAll('.inknote-ps-cell[data-index]')) {
+      const r = c.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const dist = Math.hypot(d.x - cx, (d.y - cy) * 1.4);
+      if (dist < bd) { bd = dist; best = c; after = d.x > cx; }
+    }
+    if (!best) return;
+    let to = +best.dataset.index + (after ? 1 : 0);
+    if (to > d.from) to--;                                 // counted without the page being moved
+    d.to = clamp(to, 0, this.nb.pages.length - 1);
+    const r = best.getBoundingClientRect(), m = ov.marker;
+    m.style.display = d.to === d.from ? 'none' : 'block';
+    m.style.left = (after ? r.right + 4 : r.left - 4) - gr.left - 1.5 + 'px';
+    m.style.top = r.top - gr.top + g.scrollTop + 4 + 'px';
+    cancelAnimationFrame(d.scroll);
+    const dir = d.y < gr.top + 48 ? -1 : d.y > gr.bottom - 48 ? 1 : 0;
+    if (dir) {
+      const step = () => { if (ov.drag !== d) return; g.scrollTop += dir * 10; this.psDragTo(d); };
+      d.scroll = requestAnimationFrame(step);
+    }
+  }
+
+  /* The press is over: drop the page where the line was, or (a short tap) open the page. */
+  psEnd(d, cancel) {
+    const ov = this.ov;
+    if (!ov || ov.drag !== d) return;
+    ov.drag = null;
+    clearTimeout(d.timer); cancelAnimationFrame(d.scroll);
+    for (const f of d.off) f();
+    d.cell.classList.remove('is-pressed', 'is-dragging');
+    ov.el.classList.remove('is-moving');
+    ov.marker.style.display = 'none';
+    if (d.ghost) d.ghost.remove();
+    if (cancel) return;
+    if (d.on) { if (d.to !== d.from) this.movePage(d.from, d.to); return; }
+    if (ov.selecting) {
+      if (ov.picked.has(d.from)) ov.picked.delete(d.from); else ov.picked.add(d.from);
+      this.buildOverview();
+    } else if (d.from !== this.pageIndex) this.goTo(d.from);
   }
 
   drawThumb(c, page) {
@@ -3735,9 +4038,9 @@ class Editor {
     } catch (e) { console.error(e); this.host.notice('PDF export failed: ' + e.message); }
   }
 
-  async exportPng() {
+  async exportPng(i = this.pageIndex) {
     try {
-      const nb = this.nb.board ? this.boardSheet() : this.nb, page = nb.pages[this.nb.board ? 0 : this.pageIndex];
+      const nb = this.nb.board ? this.boardSheet() : this.nb, page = nb.pages[this.nb.board ? 0 : i];
       const k = Math.min(3, Math.sqrt(16e6 / (nb.w * nb.h))), c = document.createElement('canvas');   // iPad's largest canvas
       c.width = Math.round(nb.w * k); c.height = Math.round(nb.h * k);
       const ctx = c.getContext('2d');
@@ -3751,7 +4054,7 @@ class Editor {
       for (const it of page.items || []) if (it.k === 'img') await this.loadImage(it.src);
       this.drawContent(ctx, page);
       const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
-      await this.host.saveFile(this.nb.board ? '.png' : ` - page ${this.pageIndex + 1}.png`, await blob.arrayBuffer(), 'image/png');
+      await this.host.saveFile(this.nb.board ? '.png' : ` - page ${i + 1}.png`, await blob.arrayBuffer(), 'image/png');
     } catch (e) { console.error(e); this.host.notice('PNG export failed: ' + e.message); }
   }
 }

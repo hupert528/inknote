@@ -376,95 +376,6 @@
   z-index: 4;
 }
 
-/* ---------- page overview ---------- */
-
-.inknote-overview {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  background: var(--background-secondary, #e8e8ec);
-}
-
-.inknote-ovhead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--background-modifier-border, #dcdce0);
-  background: var(--background-primary, #fff);
-}
-
-.inknote-ovtitle {
-  flex: 1;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.inknote-ovactions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.inknote-root button.inknote-textbtn {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.inknote-root button.inknote-textbtn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.inknote-ovgrid {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 18px;
-  padding: 16px;
-  align-content: start;
-}
-
-.inknote-tile {
-  position: relative;
-  cursor: pointer;
-  border-radius: 4px;
-}
-
-.inknote-thumb {
-  display: block;
-  width: 100%;
-  height: auto;
-  background: #fff;
-  border-radius: 3px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-}
-
-.inknote-tile.is-current .inknote-thumb {
-  box-shadow: 0 0 0 3px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
-}
-
-.inknote-tile.is-picked .inknote-thumb {
-  box-shadow: 0 0 0 3px var(--inknote-accent, var(--interactive-accent, #6d5ae6));
-  opacity: 0.85;
-}
-
-.inknote-tilenum {
-  margin-top: 6px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--text-muted, #555);
-}
-
 .inknote-check {
   position: absolute;
   top: 8px;
@@ -475,32 +386,6 @@
   border: 2px solid #fff;
   background: rgba(0, 0, 0, 0.25);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-}
-
-.inknote-tile.is-picked .inknote-check {
-  background: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
-}
-
-.inknote-tile.is-picked .inknote-check::after {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 2px;
-  width: 5px;
-  height: 10px;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-
-.inknote-addtile {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 40px;
-  color: var(--text-muted, #888);
-  border: 2px dashed var(--background-modifier-border, #c8c8cf);
-  border-radius: 4px;
 }
 
 .inknote-pagelabel {
@@ -541,35 +426,6 @@
   line-height: 1;
 }
 
-/* ---------- page overview: drag to reorder ---------- */
-
-.inknote-overview {
-  -webkit-touch-callout: none;
-}
-
-.inknote-ovhint {
-  font-weight: normal;
-  font-size: 13px;
-  color: var(--text-muted, #777);
-}
-
-.inknote-tile.is-dragging {
-  opacity: 0.25;
-}
-
-.inknote-dragghost {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 40;
-  pointer-events: none;
-  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.3));
-}
-
-.inknote-dragghost .inknote-thumb {
-  transform: scale(1.06) rotate(-2deg);
-}
-
 /* ---------- bookmarks ---------- */
 
 .inknote-root button.inknote-btn.is-marked {
@@ -578,46 +434,6 @@
 
 .inknote-root button.inknote-btn.is-marked svg {
   fill: #dc2626;
-}
-
-.inknote-ribbon {
-  position: absolute;
-  top: -4px;
-  left: 10px;
-  width: 0;
-  height: 22px;
-  cursor: pointer;
-  /* a bookmark ribbon: two side borders make the strip, the transparent bottom cuts the notch */
-  border-left: 11px solid rgba(120, 120, 130, 0.18);
-  border-right: 11px solid rgba(120, 120, 130, 0.18);
-  border-bottom: 8px solid transparent;
-}
-
-.inknote-tile.is-marked .inknote-ribbon {
-  border-left-color: #dc2626;
-  border-right-color: #dc2626;
-}
-
-.inknote-root button.inknote-textbtn.is-on {
-  background: #dc2626;
-  color: #fff;
-}
-
-.inknote-grip {
-  position: absolute;
-  right: 4px;
-  bottom: 30px;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  color: var(--text-muted, #555);
-  touch-action: none;
-  cursor: grab;
 }
 
 /* ---------- whole-page snapshots and page turns ---------- */
@@ -859,4 +675,531 @@
   inset: 6px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+/* ---------- pages sidebar and menus ----------
+   Adapted from HandNote (https://github.com/Pilgrimagecoding/obsidian-handnote-public),
+   MIT licence, © 2026 Yanzhe Shao — full licence text at the top of main.js. */
+
+.inknote-root {
+  --inknote-sidebar-w: 232px;
+  --inknote-ac: var(--inknote-accent, var(--interactive-accent, #6d5ae6));
+}
+
+/* Beside the page: the page moves over to make room. */
+.inknote-root.has-sidebar .inknote-stage {
+  margin-left: var(--inknote-sidebar-w);
+}
+
+.inknote-sidebar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 25;
+  width: var(--inknote-sidebar-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--background-primary, #fff);
+  border-right: 1px solid var(--background-modifier-border, #dcdce0);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Over the page (narrow screens, full screen). */
+.inknote-sidebar.is-over {
+  box-shadow: 6px 0 24px rgba(0, 0, 0, 0.22);
+}
+
+.inknote-ps-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 6px 6px 14px;
+}
+
+.inknote-ps-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.inknote-ps-bar {
+  flex: 0 0 auto;
+  padding: 0 12px 8px;
+}
+
+.inknote-ps-bar[hidden],
+.inknote-ps-selbar[hidden] {
+  display: none;
+}
+
+.inknote-root button.inknote-ps-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px 0 12px;
+  border: none;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--inknote-ac) 16%, transparent);
+  box-shadow: none;
+  color: var(--inknote-ac);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.inknote-ps-chev svg {
+  width: 14px;
+  height: 14px;
+}
+
+.inknote-ps-list {
+  position: relative;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  display: grid;
+  grid-template-columns: repeat(2, 96px);
+  justify-content: space-evenly;
+  align-content: start;
+  gap: 14px 10px;
+  padding: 4px 8px 24px;
+}
+
+.inknote-sidebar.is-moving .inknote-ps-list {
+  touch-action: none;
+}
+
+.inknote-ps-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inknote-ps-box {
+  box-sizing: border-box;
+  width: 96px;
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: pan-y;
+  transition: transform 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.inknote-ps-cell.is-current .inknote-ps-box,
+.inknote-ps-cell.is-picked .inknote-ps-box {
+  border-color: var(--inknote-ac);
+}
+
+.inknote-ps-cell.is-pressed .inknote-ps-box {
+  transform: scale(0.95);
+}
+
+.inknote-ps-cell.is-dragging .inknote-ps-box {
+  opacity: 0.3;
+}
+
+.inknote-ps-canvas {
+  display: block;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.inknote-ps-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-muted, #6b6b6f);
+  font-variant-numeric: tabular-nums;
+}
+
+.inknote-ps-num {
+  font-size: 12px;
+  color: var(--text-muted, #6b6b6f);
+}
+
+.inknote-ps-cell.is-current .inknote-ps-num {
+  color: var(--inknote-ac);
+  font-weight: 600;
+}
+
+.inknote-root button.inknote-ps-more {
+  width: 26px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted, #6b6b6f);
+  cursor: pointer;
+}
+
+.inknote-ps-more svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Bookmark flag in the corner of a page, red when the page is bookmarked. */
+.inknote-root button.inknote-ps-flag {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 3px 3px 0 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #8e949b;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.inknote-ps-flag svg {
+  width: 17px;
+  height: 17px;
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9));
+}
+
+.inknote-root button.inknote-ps-flag.is-on {
+  color: #e5484d;
+}
+
+.inknote-ps-flag.is-on svg {
+  fill: #e5484d;
+}
+
+.inknote-root button.inknote-ps-add {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  height: auto;
+  color: var(--text-muted, #6b6b6f);
+  cursor: pointer;
+}
+
+.inknote-ps-addbox {
+  border: 1.5px dashed var(--background-modifier-border, #c8c8cf);
+}
+
+.inknote-ps-addbox svg {
+  width: 22px;
+  height: 22px;
+}
+
+.inknote-ps-empty {
+  grid-column: 1 / -1;
+  padding: 24px 8px;
+  font-size: 13px;
+  color: var(--text-muted, #6b6b6f);
+  text-align: center;
+}
+
+/* Where a page being moved will land. */
+.inknote-ps-marker {
+  display: none;
+  position: absolute;
+  width: 3px;
+  height: 128px;
+  border-radius: 2px;
+  background: var(--inknote-ac);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.inknote-ps-ghost {
+  position: absolute;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.92;
+  transform: scale(1.06) rotate(-2deg);
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.3));
+}
+
+.inknote-ps-ghost .inknote-ps-foot,
+.inknote-ps-ghost .inknote-ps-flag {
+  display: none;
+}
+
+.inknote-ps-ghost .inknote-ps-box {
+  border-color: transparent;
+}
+
+/* Selecting pages: a tick in the corner, and the actions along the bottom. */
+.inknote-ps-cell .inknote-check {
+  top: 8px;
+  right: 10px;
+}
+
+.inknote-ps-cell.is-picked .inknote-check {
+  background: var(--inknote-ac);
+}
+
+.inknote-ps-cell.is-picked .inknote-check::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 2px;
+  width: 5px;
+  height: 10px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.inknote-ps-selbar {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--background-modifier-border, #dcdce0);
+}
+
+/* ---------- popovers: menus and the settings card ---------- */
+
+.inknote-popover {
+  position: absolute;
+  z-index: 45;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--background-primary, #fff);
+  border: 1px solid var(--background-modifier-border, #dcdce0);
+  border-radius: 14px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22);
+  font-size: 14px;
+  color: var(--text-normal, #222);
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.inknote-menu {
+  min-width: 210px;
+  max-width: calc(100% - 16px);
+  padding: 5px 0;
+}
+
+.inknote-root button.inknote-menurow,
+.inknote-root button.inknote-togglerow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 42px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  color: var(--text-normal, #222);
+  text-align: left;
+  cursor: pointer;
+}
+
+.inknote-menuicon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 19px;
+  color: var(--text-muted, #6b6b6f);
+}
+
+.inknote-menuicon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.inknote-menulabel {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.inknote-menurow[aria-checked="true"] .inknote-menuicon {
+  color: var(--inknote-ac);
+}
+
+@media (hover: hover) {
+  .inknote-root button.inknote-menurow:hover:not(:disabled),
+  .inknote-root button.inknote-togglerow:hover {
+    background: var(--background-modifier-hover, rgba(0, 0, 0, 0.06));
+  }
+}
+
+.inknote-root button.inknote-menurow.is-danger,
+.inknote-menurow.is-danger .inknote-menuicon {
+  color: #e5483c;
+}
+
+.inknote-root button.inknote-menurow.is-armed {
+  background: color-mix(in srgb, #e5483c 12%, transparent);
+  font-weight: 600;
+}
+
+.inknote-root button.inknote-menurow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.inknote-menusep {
+  height: 1px;
+  margin: 4px 12px;
+  background: var(--background-modifier-border, #dcdce0);
+}
+
+.inknote-settings {
+  width: min(320px, calc(100% - 16px));
+  padding: 10px 12px 12px;
+}
+
+.inknote-settings .inknote-poptitle {
+  text-align: center;
+  font-weight: 600;
+  font-size: 15px;
+  margin: 2px 0 4px;
+}
+
+.inknote-section {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted, #6b6b6f);
+  margin: 12px 4px 6px;
+}
+
+.inknote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inknote-root button.inknote-chip,
+.inknote-root button.inknote-action {
+  height: auto;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--background-modifier-border, #dcdce0);
+  background: var(--background-primary, #fff);
+  box-shadow: none;
+  color: var(--text-normal, #222);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.inknote-root button.inknote-chip.is-active {
+  border-color: var(--inknote-ac);
+  background: color-mix(in srgb, var(--inknote-ac) 15%, transparent);
+  color: var(--inknote-ac);
+  font-weight: 600;
+}
+
+.inknote-settings .inknote-action {
+  margin-top: 8px;
+}
+
+.inknote-root button.inknote-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.inknote-root button.inknote-action.is-primary {
+  border-color: var(--inknote-ac);
+  background: var(--inknote-ac);
+  color: var(--inknote-on-accent, var(--text-on-accent, #fff));
+  font-weight: 600;
+}
+
+.inknote-root button.inknote-action.is-danger {
+  color: #e5483c;
+}
+
+.inknote-card {
+  background: var(--background-secondary, #f3f3f5);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.inknote-card .inknote-togglerow + .inknote-togglerow {
+  border-top: 1px solid var(--background-modifier-border, #dcdce0);
+}
+
+.inknote-root .inknote-card button.inknote-togglerow {
+  padding: 0 12px;
+}
+
+/* An on / off switch. */
+.inknote-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--background-modifier-border, #c8c8cf);
+  transition: background 0.15s ease;
+}
+
+.inknote-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease;
+}
+
+.inknote-switch.is-on {
+  background: var(--inknote-ac);
+}
+
+.inknote-switch.is-on::after {
+  transform: translateX(16px);
+}
+
+.inknote-dotc {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+
+/* The colour and size popups of the floating tools get the same card look. */
+.inknote-colorpop,
+.inknote-sizepop {
+  border: 1px solid var(--background-modifier-border, #dcdce0);
+  border-radius: 14px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22);
 }
